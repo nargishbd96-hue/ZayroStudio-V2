@@ -1,0 +1,309 @@
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Camera, KeyRound, Lock, Shield, User as UserIcon } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
+import { fileToCompressedJpegBase64 } from '../lib/imageResize';
+import { SafeImage } from './SafeImage';
+
+export const EntryAuthGate: React.FC = () => {
+  const { loginStudio, registerStudio, claimZayroPassword } = useAuth();
+  const [tab, setTab] = useState<'login' | 'signup' | 'zayro-setup'>('login');
+  const [zayroNeedsSetup, setZayroNeedsSetup] = useState(false);
+
+  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [avatarPreview, setAvatarPreview] = useState<string>('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [backendOffline, setBackendOffline] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/status')
+      .then(async (res) => {
+        const contentType = res.headers.get('content-type') || '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          if (active) setBackendOffline(true);
+          return;
+        }
+        const data = (await res.json()) as { zayroNeedsSetup?: boolean };
+        if (active) {
+          setBackendOffline(false);
+          if (data.zayroNeedsSetup) {
+            setZayroNeedsSetup(true);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setBackendOffline(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleAvatarPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    try {
+      const compressed = await fileToCompressedJpegBase64(file, 256, 0.84);
+      setAvatarPreview(compressed);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Invalid profile image.');
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      if (tab === 'zayro-setup') {
+        await claimZayroPassword(name.trim() || 'ZayroYT', password);
+      } else if (tab === 'signup') {
+        await registerStudio(name, username, password, avatarPreview || undefined);
+      } else {
+        await loginStudio(username, password, name.trim() || undefined);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0f172a] text-slate-100 flex items-center justify-center p-4 sm:p-8">
+      <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-slate-900 border border-slate-800 rounded-2xl overflow-hidden shadow-2xl">
+        {/* Left Studio Visual Column */}
+        <div className="lg:col-span-5 relative bg-slate-950 p-6 sm:p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <SafeImage
+                src="/src/assets/images/zayro_creator_avatar_1795684117884.jpg"
+                alt="Zayro Studio Mascot"
+                className="w-11 h-11 rounded-lg object-cover border border-slate-700"
+              />
+              <div>
+                <h1 className="font-display text-xl font-bold text-slate-50">Zayro Studio</h1>
+                <p className="text-xs text-cyan-400">@bloxd-ZayroYT Community</p>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-300 leading-relaxed">
+              Enter your Name, Username, and Password to access Zayro’s Official Group, 1-to-1 Direct Chats, Community Posts, Mod Approvals, and Voxel Dash.
+            </p>
+          </div>
+
+          <div className="mt-6 space-y-4">
+            <div className="aspect-video rounded-xl overflow-hidden border border-slate-800">
+              <SafeImage
+                src="/src/assets/images/zayro_studio_banner_1795684114923.jpg"
+                alt="Zayro Studio Voxel World"
+                className="w-full h-full object-cover"
+              />
+            </div>
+
+            {zayroNeedsSetup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('zayro-setup');
+                  setName('ZayroYT');
+                  setUsername('ZayroBangladeshYT');
+                  setPassword('');
+                  setError(null);
+                }}
+                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-semibold hover:bg-amber-500/25 transition-colors"
+              >
+                <KeyRound className="w-4 h-4" />
+                ZayroBangladeshYT: Set Built-In Owner Password
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Right Auth Form Column */}
+        <div className="lg:col-span-7 p-6 sm:p-8 flex flex-col justify-center space-y-6">
+          <div className="flex items-center gap-1 p-1 bg-slate-950 border border-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setTab('login');
+                setError(null);
+              }}
+              className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'login' ? 'bg-cyan-500 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setTab('signup');
+                setError(null);
+              }}
+              className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                tab === 'signup' ? 'bg-cyan-500 text-slate-950 font-semibold' : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              Create Account
+            </button>
+            {zayroNeedsSetup && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('zayro-setup');
+                  setName('ZayroYT');
+                  setUsername('ZayroBangladeshYT');
+                  setError(null);
+                }}
+                className={`flex-1 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                  tab === 'zayro-setup' ? 'bg-amber-500 text-slate-950 font-semibold' : 'text-amber-300 hover:text-amber-200'
+                }`}
+              >
+                Zayro Setup
+              </button>
+            )}
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {backendOffline && (
+              <div className="p-3.5 rounded-lg bg-rose-950/50 border border-rose-700/60 text-xs text-rose-200 leading-relaxed flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>
+                  Node.js backend server (<code>/api</code>) is not running on this domain. Static hosts like Vercel or Netlify only serve frontend files—deploy this project on a Node.js host like <strong>Render</strong> or <strong>Railway</strong> with build command <code>npm install && npm run build</code> and start command <code>NODE_ENV=production npm start</code>.
+                </span>
+              </div>
+            )}
+
+            {tab === 'zayro-setup' && (
+              <div className="p-3.5 rounded-lg bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200 leading-relaxed flex items-start gap-2.5">
+                <Shield className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  First-run owner setup for reserved username <strong>ZayroBangladeshYT</strong>. Choose a built-in password below to claim your Admin Panel and approval controls.
+                </span>
+              </div>
+            )}
+
+            {tab === 'login' && (
+              <div className="p-3 rounded-lg bg-slate-950 border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3">
+                <span>
+                  Owner / Admin login uses Username <strong className="text-amber-300">ZayroBangladeshYT</strong>.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setUsername('ZayroBangladeshYT')}
+                  className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0"
+                >
+                  Use Owner Username
+                </button>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tab === 'login' ? 'Display Name (optional on sign in)' : 'Display Name (unique)'}
+              </label>
+              <div className="relative">
+                <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  required={tab === 'signup'}
+                  minLength={2}
+                  maxLength={40}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. ZayroYT or Arif"
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">
+                {tab === 'signup' ? 'Username (unique)' : 'Username'}
+              </label>
+              <div className="relative">
+                <span className="text-slate-500 text-sm absolute left-3 top-1/2 -translate-y-1/2">@</span>
+                <input
+                  type="text"
+                  required
+                  readOnly={tab === 'zayro-setup'}
+                  minLength={3}
+                  maxLength={24}
+                  value={tab === 'zayro-setup' ? 'ZayroBangladeshYT' : username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder="ZayroBangladeshYT or your_handle"
+                  className="w-full pl-8 pr-3 py-2.5 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500 read-only:opacity-80"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">Password</label>
+              <div className="relative">
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  maxLength={72}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full pl-9 pr-3 py-2.5 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 placeholder:text-slate-600 focus:outline-none focus:border-cyan-500"
+                />
+              </div>
+            </div>
+
+            {tab === 'signup' && (
+              <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-slate-950 border border-slate-800">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
+                    {avatarPreview ? (
+                      <img src={avatarPreview} alt="Avatar preview" className="w-full h-full object-cover" />
+                    ) : (
+                      <Camera className="w-4 h-4 text-slate-500" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-xs font-medium text-slate-200">Profile Picture (optional)</div>
+                    <div className="text-[11px] text-slate-500">JPG, PNG, or WebP</div>
+                  </div>
+                </div>
+                <label className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer whitespace-nowrap">
+                  Choose Photo
+                  <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarPick} className="sr-only" />
+                </label>
+              </div>
+            )}
+
+            {error && (
+              <div className="flex items-start gap-2 p-3 rounded-lg bg-rose-950/50 border border-rose-800/60 text-xs text-rose-200">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full px-4 py-2.5 rounded-lg bg-cyan-500 text-slate-950 font-semibold text-sm hover:bg-cyan-400 disabled:opacity-60 transition-colors"
+            >
+              {busy
+                ? 'Entering Studio...'
+                : tab === 'zayro-setup'
+                  ? 'Save Zayro Password & Enter'
+                  : tab === 'signup'
+                    ? 'Create Account & Enter'
+                    : 'Sign In to Zayro Studio'}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,10 @@
+node_modules
+dist
+.git
+.gitignore
+.data
+.aistudio
+public/uploads
+*.log
+.env
+.env.local

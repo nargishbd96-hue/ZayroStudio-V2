@@ -1,0 +1,147 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBoundedStringList(arr, maxLen) {
+      return arr is list
+        && arr.size() <= maxLen
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+    }
+
+    // Validation blueprint for UserProfile
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'username',
+          'email',
+          'bio',
+          'avatarUrl',
+          'trophies',
+          'xp',
+          'downloadsCount',
+          'messagesSentCount',
+          'bestMiniGameScore',
+          'savedVideoIds',
+          'downloadedPackIds',
+          'joinDate',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'username',
+          'email',
+          'bio',
+          'avatarUrl',
+          'trophies',
+          'xp',
+          'downloadsCount',
+          'messagesSentCount',
+          'bestMiniGameScore',
+          'savedVideoIds',
+          'downloadedPackIds',
+          'joinDate',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.username is string
+        && data.username.size() >= 2
+        && data.username.size() <= 32
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 120
+        && data.bio is string
+        && data.bio.size() <= 280
+        && data.avatarUrl is string
+        && data.avatarUrl.size() <= 300
+        && isBoundedStringList(data.trophies, 20)
+        && data.xp is number
+        && data.xp >= 0
+        && data.xp <= 1000000
+        && data.downloadsCount is number
+        && data.downloadsCount >= 0
+        && data.downloadsCount <= 100000
+        && data.messagesSentCount is number
+        && data.messagesSentCount >= 0
+        && data.messagesSentCount <= 100000
+        && data.bestMiniGameScore is number
+        && data.bestMiniGameScore >= 0
+        && data.bestMiniGameScore <= 1000000
+        && isBoundedStringList(data.savedVideoIds, 50)
+        && isBoundedStringList(data.downloadedPackIds, 100)
+        && data.joinDate is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Owner-only user profile memory
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().joinDate == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().joinDate == existing().joinDate
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit profile bio, username, & avatar
+          incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'avatarUrl', 'updatedAt'])
+          ||
+          // Action: Progress & activity memory sync
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'trophies',
+            'xp',
+            'downloadsCount',
+            'messagesSentCount',
+            'bestMiniGameScore',
+            'savedVideoIds',
+            'downloadedPackIds',
+            'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+  }
+}

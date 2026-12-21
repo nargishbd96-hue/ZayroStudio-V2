@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8">
+  <title>Bloxd.io Master 1x1 Solid Texture Generator</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b0d11; --card-bg: #141720; --card-inner: #0f1218;
+      --accent: #2563eb; --accent-hover: #1d4ed8; --text: #f3f4f6;
+      --text-muted: #94a3b8; --border: #212634; --success: #10b981;
+    }
+    body { font-family: system-ui, sans-serif; background-color: var(--bg); color: var(--text); margin: 0; padding: 15px; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 20px; border-bottom: 1px solid var(--border); padding-bottom: 15px; }
+    header h1 { margin: 0 0 5px 0; color: #60a5fa; font-size: 1.8rem; }
+    header p { margin: 0; color: var(--text-muted); font-size: 0.9rem; }
+    .section-title { color: #38bdf8; border-left: 4px solid var(--accent); padding-left: 10px; margin: 25px 0 15px 0; font-size: 1.25rem; font-weight: bold; }
+    .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { margin-top: 0; font-size: 1.1rem; display: flex; align-items: center; justify-content: space-between; }
+    .badge { background: #1e2433; padding: 3px 8px; border-radius: 4px; font-size: 0.75rem; color: #93c5fd; font-family: monospace; }
+    .upload-box { border: 2px dashed #333a4d; border-radius: 6px; padding: 12px; text-align: center; cursor: pointer; background: var(--card-inner); transition: 0.2s; }
+    .upload-box:hover { border-color: var(--accent); }
+    .upload-box input[type="file"] { display: none; }
+    .preview-container { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
+    .preview-img { width: 40px; height: 40px; border-radius: 4px; border: 1px solid var(--border); image-rendering: pixelated; }
+    .variant-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; margin-top: 12px; max-height: 200px; overflow-y: auto; border: 1px solid #1c212e; padding: 8px; border-radius: 6px; background: #090a0e; }
+    .variant-item { display: flex; align-items: center; justify-content: space-between; background: #171b26; padding: 6px 10px; border-radius: 4px; font-size: 0.8rem; }
+    .variant-info { display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
+    .color-picker { width: 24px; height: 24px; border: none; background: transparent; cursor: pointer; flex-shrink: 0; }
+    .standalone-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+    .standalone-item { background: var(--card-inner); border: 1px solid var(--border); border-radius: 6px; padding: 10px; }
+    .standalone-item b { font-size: 0.82rem; color: #e2e8f0; display: block; margin-bottom: 5px; }
+    .barrel-box-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; margin-top: 10px; }
+    .progress-bar-container { width: 100%; height: 14px; background: #1c212e; border-radius: 7px; overflow: hidden; margin-top: 15px; display: none; }
+    .progress-bar { width: 0%; height: 100%; background: var(--success); transition: width 0.1s linear; }
+    .btn-action { background: var(--accent); color: white; border: none; padding: 15px; font-size: 1.1rem; font-weight: bold; border-radius: 8px; cursor: pointer; width: 100%; transition: 0.2s; }
+    .btn-action:hover { background: var(--accent-hover); }
+    .btn-action:disabled { background: #4b5563; cursor: not-allowed; }
+    .status-text { text-align: center; margin-top: 10px; font-size: 0.9rem; color: #38bdf8; font-weight: 500; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Bloxd.io Master 1x1 Solid Texture Generator</h1>
+    <p>১০০% অফিসিয়াল ফাইলনেম • ট্রিপল ব্যারেল আর্কিটেকচার • নো-ক্র্যাশ প্রসেসর</p>
+  </header>
+
+  <!-- ধাপ ১: অফিসিয়াল জিপ ফাইল -->
+  <div class="card">
+    <h2>১. অফিসিয়াল টেক্সচার প্যাক (Fallback Zip)</h2>
+    <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0;">অফিসিয়াল Texture ZIP ফাইল দিন। যেসব ব্লক স্কিপ বা আনটিক করবেন, সেগুলোর অফিসিয়াল আসল ফাইল অবিকৃত থাকবে।</p>
+    <div class="upload-box" onclick="document.getElementById('defaultZipInput').click()">
+      <span id="zipStatus">📁 ক্লিক করে অফিসিয়াল Texture ZIP ফাইল সিলেক্ট করুন</span>
+      <input type="file" id="defaultZipInput" accept=".zip">
+    </div>
+  </div>
+
+  <div class="section-title">✨ ২. অটো কালার জেনারেটর (Base 1x1 Solids)</div>
+
+  <!-- স্পেশাল ফুড ব্যারেল সেকশন (টপ, সাইড ও বটম) -->
+  <div class="card">
+    <h2>
+      <span>২.০ ফুড ব্যারেল ট্রিপল বেস (Food Barrels Base)</span>
+      <span class="badge">Side, Top & Bottom</span>
+    </h2>
+    <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0;">ব্যারেলের সাইড (কাঠের তক্তা) এবং টপ (খোলা মুখ/ফল) দিন—সব খাবারের ব্লকের সাইড ও টপ স্বয়ংক্রিয়ভাবে উজ্জ্বল রঙে তৈরি হবে:</p>
+    
+    <div class="barrel-box-grid">
+      <div class="standalone-item">
+        <b>১. ব্যারেল সাইড (Barrel Side — তক্তা ও রিং):</b>
+        <div class="upload-box" style="padding:8px;" onclick="document.getElementById('input_barrel_side').click()">
+          <span id="label_barrel_side" style="font-size:0.8rem;">📤 আপলোড Barrel Side</span>
+          <input type="file" id="input_barrel_side" accept="image/png" onchange="handleBarrelUpload(event, 'side')">
+        </div>
+      </div>
+      <div class="standalone-item">
+        <b>২. ব্যারেল টপ (Barrel Top — খোলা মুখ ও ফল):</b>
+        <div class="upload-box" style="padding:8px;" onclick="document.getElementById('input_barrel_top').click()">
+          <span id="label_barrel_top" style="font-size:0.8rem;">📤 আপলোড Barrel Top</span>
+          <input type="file" id="input_barrel_top" accept="image/png" onchange="handleBarrelUpload(event, 'top')">
+        </div>
+      </div>
+      <div class="standalone-item">
+        <b>৩. ব্যারেল বটম (তলা — অপশনাল):</b>
+        <div class="upload-box" style="padding:8px;" onclick="document.getElementById('input_barrel_bottom').click()">
+          <span id="label_barrel_bottom" style="font-size:0.8rem;">📤 আপলোড Barrel Bottom</span>
+          <input type="file" id="input_barrel_bottom" accept="image/png" onchange="handleBarrelUpload(event, 'bottom')">
+        </div>
+      </div>
+    </div>
+
+    <div class="variant-grid" id="foodVariantsGrid"></div>
+  </div>
+
+  <div id="baseGeneratorsContainer"></div>
+
+  <div class="section-title">🧱 ৩. স্বতন্ত্র ১×১ সলিড ব্লক (Standalone 1x1 Solids)</div>
+  <div class="card">
+    <p style="color: var(--text-muted); font-size: 0.85rem; margin-top: 0;">যেসব ১×১ ব্লকের আলাদা চেহারা থাকে সেগুলোর জন্য সরাসরি ফাইল আপলোড করুন (না দিলে ডিফল্টটাই থাকবে):</p>
+    <div class="standalone-grid" id="standaloneContainer"></div>
+  </div>
+
+  <div class="card" style="text-align: center; margin-top: 25px;">
+    <h2>৪. সম্পূর্ণ টেক্সচার প্যাক ডাউনলোড করুন</h2>
+    <button class="btn-action" id="generateBtn" onclick="startGeneration()">🚀 Generate & Download ZIP</button>
+    <div class="progress-bar-container" id="progressBox">
+      <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div class="status-text" id="processStatus"></div>
+  </div>
+</div>
+
+<script>
+// =========================================================================
+// ফুড ব্যারেল কনফিগারেশন
+// =========================================================================
+const FOOD_BARREL_ITEMS = [
+  { name: "Apple (আপেল)", prefix: "apple_block", color: "#ef4444" },
+  { name: "Banana (কলা)", prefix: "banana_block", color: "#facc15" },
+  { name: "Beetroot (বিটরুট)", prefix: "beetroot_block", color: "#be123c" },
+  { name: "Carrot (গাজর)", prefix: "carrot_block", color: "#f97316" },
+  { name: "Cherry (চেরি)", prefix: "cherry_block", color: "#fb7185" },
+  { name: "Chili Pepper (মরিচ)", prefix: "chili_pepper_block", color: "#dc2626" },
+  { name: "Coconut (নারকেল)", prefix: "coconut_block", color: "#a16207" },
+  { name: "Corn (ভুট্টা)", prefix: "corn_block", color: "#fde047" },
+  { name: "Mango (আম)", prefix: "mango_block", color: "#fb923c" },
+  { name: "Pear (নাশপাতি)", prefix: "pear_block", color: "#84cc16" },
+  { name: "Plum (প্লাম)", prefix: "plum_block", color: "#a855f7" },
+  { name: "Bread (রুটি)", prefix: "bread_block", color: "#f59e0b", isBread: true },
+  { name: "Potato (আলু)", prefix: "potato_block", color: "#ca8a04", isPotato: true }
+];
+
+let barrelImages = { side: null, top: null, bottom: null };
+
+// =========================================================================
+// বেস কনফিগারেশন (উজ্জ্বল রঙ ও ১০০% আসল নাম)
+// =========================================================================
+const BASE_CONFIGS = [
+  {
+    id: "planks",
+    displayName: "Wood Planks (কাঠের তক্তা)",
+    targetFile: "planks_maple.png",
+    variants: [
+      { file: "planks_pine.png", name: "Pine Planks", color: "#8c603e" },
+      { file: "planks_plum.png", name: "Plum Planks", color: "#7a3e5c" },
+      { file: "planks_cedar.png", name: "Cedar Planks", color: "#b84f33" },
+      { file: "planks_aspen.png", name: "Aspen Planks", color: "#f3e7c4" },
+      { file: "planks_jungle.png", name: "Jungle Planks", color: "#b37340" },
+      { file: "planks_palm.png", name: "Palm Planks", color: "#e2b86e" },
+      { file: "planks_pear.png", name: "Pear Planks", color: "#c8b965" },
+      { file: "planks_cherry.png", name: "Cherry Planks", color: "#ff7081" },
+      { file: "planks_spectral.png", name: "Spectral Planks", color: "#38bdf8" },
+      { file: "planks_mango.png", name: "Mango Planks", color: "#ff8c33" },
+      { file: "planks_elm.png", name: "Elm Planks", color: "#a16207" },
+      { file: "bamboo_planks.png", name: "Bamboo Planks", color: "#84cc16" },
+      { file: "white_planks.png", name: "White Planks", color: "#ffffff" },
+      { file: "light_gray_planks.png", name: "Light Gray Planks", color: "#cbd5e1" },
+      { file: "gray_planks.png", name: "Gray Planks", color: "#64748b" },
+      { file: "black_planks.png", name: "Black Planks", color: "#1e293b" },
+      { file: "brown_planks.png", name: "Brown Planks", color: "#854d0e" },
+      { file: "red_planks.png", name: "Red Planks", color: "#ef4444" },
+      { file: "orange_planks.png", name: "Orange Planks", color: "#f97316" },
+      { file: "yellow_planks.png", name: "Yellow Planks", color: "#eab308" },
+      { file: "lime_planks.png", name: "Lime Planks", color: "#84cc16" },
+      { file: "green_planks.png", name: "Green Planks", color: "#22c55e" },
+      { file: "cyan_planks.png", name: "Cyan Planks", color: "#06b6d4" },
+      { file: "light_blue_planks.png", name: "Light Blue Planks", color: "#38bdf8" },
+      { file: "blue_planks.png", name: "Blue Planks", color: "#3b82f6" },
+      { file: "purple_planks.png", name: "Purple Planks", color: "#a855f7" },
+      { file: "magenta_planks.png", name: "Magenta Planks", color: "#d946ef" },
+      { file: "pink_planks.png", name: "Pink Planks", color: "#f472b6" }
+    ]
+  },
+  {
+    id: "logs",
+    displayName: "Tree Logs (গাছের গুঁড়ি — সিঙ্গেল কিউব)",
+    targetFile: "log_maple.png",
+    variants: [
+      { file: "log_pine.png", name: "Pine Log", color: "#784b2e" },
+      { file: "log_plum.png", name: "Plum Log", color: "#6b334f" },
+      { file: "log_cedar.png", name: "Cedar Log", color: "#a64124" },
+      { file: "log_aspen.png", name: "Aspen Log", color: "#f1f5f9" },
+      { file: "log_jungle.png", name: "Jungle Log", color: "#8d5328" },
+      { file: "log_palm.png", name: "Palm Log", color: "#c49755" },
+      { file: "log_pear.png", name: "Pear Log", color: "#9ca344" },
+      { file: "log_cherry.png", name: "Cherry Log", color: "#f43f5e" },
+      { file: "log_spectral.png", name: "Spectral Log", color: "#06b6d4" },
+      { file: "log_mango.png", name: "Mango Log", color: "#ea580c" },
+      { file: "log_elm.png", name: "Elm Log", color: "#713f12" }
+    ]
+  },
+  {
+    id: "stripped_logs",
+    displayName: "Stripped Logs (ছাল ছাড়ানো গুঁড়ি — সিঙ্গেল কিউব)",
+    targetFile: "stripped_maple_log.png",
+    isStrippedLog: true,
+    variants: [
+      { file: "stripped_pine_log.png", name: "Stripped Pine", color: "#9a6c47" },
+      { file: "stripped_plum_log.png", name: "Stripped Plum", color: "#884a6a" },
+      { file: "stripped_cedar_log.png", name: "Stripped Cedar", color: "#ba583a" },
+      { file: "stripped_aspen_log.png", name: "Stripped Aspen", color: "#f5edd6" },
+      { file: "stripped_jungle_log.png", name: "Stripped Jungle", color: "#ab6b3a" },
+      { file: "stripped_palm_log.png", name: "Stripped Palm", color: "#d8ad62" },
+      { file: "stripped_pear_log.png", name: "Stripped Pear", color: "#b5ab58" },
+      { file: "stripped_cherry_log.png", name: "Stripped Cherry", color: "#f66377" },
+      { file: "stripped_spectral_log.png", name: "Stripped Spectral", color: "#38bdf8" },
+      { file: "stripped_mango_log.png", name: "Stripped Mango", color: "#f5822a" }
+    ]
+  },
+  {
+    id: "leaves",
+    displayName: "Leaves (সাধারণ, অটাম, ফ্রুটি ও কোণ পাতা)",
+    targetFile: "leaves_maple.png",
+    variants: [
+      { file: "leaves_pine.png", name: "Pine Leaves", color: "#15803d" },
+      { file: "leaves_plum.png", name: "Plum Leaves", color: "#4d7c0f" },
+      { file: "leaves_cedar.png", name: "Cedar Leaves", color: "#166534" },
+      { file: "leaves_aspen.png", name: "Aspen Leaves", color: "#84cc16" },
+      { file: "leaves_jungle.png", name: "Jungle Leaves", color: "#16a34a" },
+      { file: "leaves_palm.png", name: "Palm Leaves", color: "#65a30d" },
+      { file: "leaves_pear.png", name: "Pear Leaves", color: "#84cc16" },
+      { file: "leaves_cherry.png", name: "Cherry Leaves", color: "#f472b6" },
+      { file: "leaves_spectral.png", name: "Spectral Leaves", color: "#2dd4bf" },
+      { file: "leaves_mango.png", name: "Mango Leaves", color: "#4ade80" },
+      { file: "leaves_elm.png", name: "Elm Leaves", color: "#22c55e" },
+      { file: "leaves_maple_autumn.png", name: "Autumn Maple Leaves", color: "#f97316" },
+      { file: "leaves_aspen_autumn.png", name: "Autumn Aspen Leaves", color: "#eab308" },
+      { file: "leaves_maple_fruity.png", name: "Fruity Maple Leaves", color: "#ea580c" },
+      { file: "leaves_cherry_fruity.png", name: "Fruity Cherry Leaves", color: "#f43f5e" },
+      { file: "leaves_elm_fruity.png", name: "Fruity Elm Leaves", color: "#16a34a" },
+      { file: "leaves_mango_fruity.png", name: "Fruity Mango Leaves", color: "#f97316" },
+      { file: "leaves_palm_fruity.png", name: "Fruity Palm Leaves", color: "#84cc16" },
+      { file: "leaves_pear_fruity.png", name: "Fruity Pear Leaves", color: "#a3e635" },
+      { file: "leaves_plum_fruity.png", name: "Fruity Plum Leaves", color: "#a855f7" },
+      { file: "leaves_spectral_fruity.png", name: "Fruity Spectral Leaves", color: "#06b6d4" },
+      { file: "leaves_pine_cone.png", name: "Pine Cone Leaves", color: "#15803d" },
+      { file: "leaves_cedar_cone.png", name: "Cedar Cone Leaves", color: "#166534" }
+    ]
+  },
+  {
+    id: "wool",
+    displayName: "Wool (১৬ রঙের উল)",
+    targetFile: "wool_colored_white.png",
+    variants: [
+      { file: "wool_colored_light_blue.png", name: "Light Blue Wool", color: "#38bdf8" },
+      { file: "wool_colored_blue.png", name: "Blue Wool", color: "#2563eb" },
+      { file: "wool_colored_silver.png", name: "Silver Wool", color: "#cbd5e1" },
+      { file: "wool_colored_light_grey.png", name: "Light Grey Wool", color: "#94a3b8" },
+      { file: "wool_colored_gray.png", name: "Gray Wool", color: "#475569" },
+      { file: "wool_colored_black.png", name: "Black Wool", color: "#0f172a" },
+      { file: "wool_colored_brown.png", name: "Brown Wool", color: "#78350f" },
+      { file: "wool_colored_red.png", name: "Red Wool", color: "#ef4444" },
+      { file: "wool_colored_orange.png", name: "Orange Wool", color: "#f97316" },
+      { file: "wool_colored_yellow.png", name: "Yellow Wool", color: "#facc15" },
+      { file: "wool_colored_lime.png", name: "Lime Wool", color: "#84cc16" },
+      { file: "wool_colored_green.png", name: "Green Wool", color: "#22c55e" },
+      { file: "wool_colored_cyan.png", name: "Cyan Wool", color: "#06b6d4" },
+      { file: "wool_colored_purple.png", name: "Purple Wool", color: "#a855f7" },
+      { file: "wool_colored_magenta.png", name: "Magenta Wool", color: "#d946ef" },
+      { file: "wool_colored_pink.png", name: "Pink Wool", color: "#f472b6" }
+    ]
+  },
+  {
+    id: "concrete",
+    displayName: "Concrete (১৬ রঙের কনক্রিট)",
+    targetFile: "white_concrete.png",
+    variants: [
+      { file: "light_gray_concrete.png", name: "Light Gray Concrete", color: "#94a3b8" },
+      { file: "gray_concrete.png", name: "Gray Concrete", color: "#475569" },
+      { file: "black_concrete.png", name: "Black Concrete", color: "#0f172a" },
+      { file: "brown_concrete.png", name: "Brown Concrete", color: "#713f12" },
+      { file: "red_concrete.png", name: "Red Concrete", color: "#dc2626" },
+      { file: "orange_concrete.png", name: "Orange Concrete", color: "#ea580c" },
+      { file: "yellow_concrete.png", name: "Yellow Concrete", color: "#eab308" },
+      { file: "lime_concrete.png", name: "Lime Concrete", color: "#65a30d" },
+      { file: "green_concrete.png", name: "Green Concrete", color: "#16a34a" },
+      { file: "cyan_concrete.png", name: "Cyan Concrete", color: "#0891b2" },
+      { file: "light_blue_concrete.png", name: "Light Blue Concrete", color: "#0284c7" },
+      { file: "blue_concrete.png", name: "Blue Concrete", color: "#2563eb" },
+      { file: "purple_concrete.png", name: "Purple Concrete", color: "#7e22ce" },
+      { file: "magenta_concrete.png", name: "Magenta Concrete", color: "#c026d3" },
+      { file: "pink_concrete.png", name: "Pink Concrete", color: "#ec4899" }
+    ]
+  },
+  {
+    id: "glass",
+    displayName: "Plain Glass (সাধারণ রঙিন গ্লাস)",
+    targetFile: "glass.png",
+    isGlass: true,
+    variants: [
+      { file: "glass_white.png", name: "White Glass", color: "#ffffff" },
+      { file: "glass_silver.png", name: "Silver Glass", color: "#cbd5e1" },
+      { file: "glass_light_gray.png", name: "Light Gray Glass", color: "#94a3b8" },
+      { file: "glass_gray.png", name: "Gray Glass", color: "#475569" },
+      { file: "glass_black.png", name: "Black Glass", color: "#1e293b" },
+      { file: "glass_brown.png", name: "Brown Glass", color: "#854d0e" },
+      { file: "glass_red.png", name: "Red Glass", color: "#ef4444" },
+      { file: "glass_orange.png", name: "Orange Glass", color: "#f97316" },
+      { file: "glass_yellow.png", name: "Yellow Glass", color: "#facc15" },
+      { file: "glass_lime.png", name: "Lime Glass", color: "#84cc16" },
+      { file: "glass_green.png", name: "Green Glass", color: "#22c55e" },
+      { file: "glass_cyan.png", name: "Cyan Glass", color: "#06b6d4" },
+      { file: "glass_light_blue.png", name: "Light Blue Glass", color: "#38bdf8" },
+      { file: "glass_blue.png", name: "Blue Glass", color: "#3b82f6" },
+      { file: "glass_purple.png", name: "Purple Glass", color: "#a855f7" },
+      { file: "glass_magenta.png", name: "Magenta Glass", color: "#d946ef" },
+      { file: "glass_pink.png", name: "Pink Glass", color: "#f472b6" }
+    ]
+  },
+  {
+    id: "patterned_glass",
+    displayName: "Patterned Glass (১৬ রঙের প্যাটার্নড গ্লাস)",
+    targetFile: "patterned_glass_white.png",
+    isGlass: true,
+    variants: [
+      { file: "patterned_glass_black.png", name: "Black Patterned", color: "#1e293b" },
+      { file: "patterned_glass_blue.png", name: "Blue Patterned", color: "#3b82f6" },
+      { file: "patterned_glass_brown.png", name: "Brown Patterned", color: "#854d0e" },
+      { file: "patterned_glass_cyan.png", name: "Cyan Patterned", color: "#06b6d4" },
+      { file: "patterned_glass_gray.png", name: "Gray Patterned", color: "#64748b" },
+      { file: "patterned_glass_green.png", name: "Green Patterned", color: "#22c55e" },
+      { file: "patterned_glass_light_blue.png", name: "Light Blue Patterned", color: "#38bdf8" },
+      { file: "patterned_glass_light_gray.png", name: "Light Gray Patterned", color: "#cbd5e1" },
+      { file: "patterned_glass_lime.png", name: "Lime Patterned", color: "#84cc16" },
+      { file: "patterned_glass_magenta.png", name: "Magenta Patterned", color: "#d946ef" },
+      { file: "patterned_glass_orange.png", name: "Orange Patterned", color: "#f97316" },
+      { file: "patterned_glass_pink.png", name: "Pink Patterned", color: "#f472b6" },
+      { file: "patterned_glass_purple.png", name: "Purple Patterned", color: "#a855f7" },
+      { file: "patterned_glass_red.png", name: "Red Patterned", color: "#ef4444" },
+      { file: "patterned_glass_yellow.png", name: "Yellow Patterned", color: "#facc15" }
+    ]
+  },
+  {
+    id: "hardened_clay",
+    displayName: "Hardened Clay (১৬ রঙের ক্লে / টেরাকোটা)",
+    targetFile: "hardened_clay.png",
+    variants: [
+      { file: "hardened_clay_stained_white.png", name: "White Clay", color: "#ffffff" },
+      { file: "hardened_clay_stained_silver.png", name: "Silver Clay", color: "#cbd5e1" },
+      { file: "hardened_clay_stained_gray.png", name: "Gray Clay", color: "#64748b" },
+      { file: "hardened_clay_stained_black.png", name: "Black Clay", color: "#1e293b" },
+      { file: "hardened_clay_stained_brown.png", name: "Brown Clay", color: "#78350f" },
+      { file: "hardened_clay_stained_red.png", name: "Red Clay", color: "#b91c1c" },
+      { file: "hardened_clay_stained_orange.png", name: "Orange Clay", color: "#c2410c" },
+      { file: "hardened_clay_stained_yellow.png", name: "Yellow Clay", color: "#ca8a04" },
+      { file: "hardened_clay_stained_lime.png", name: "Lime Clay", color: "#65a30d" },
+      { file: "hardened_clay_stained_green.png", name: "Green Clay", color: "#15803d" },
+      { file: "hardened_clay_stained_cyan.png", name: "Cyan Clay", color: "#0e7490" },
+      { file: "hardened_clay_stained_light_blue.png", name: "Light Blue Clay", color: "#0284c7" },
+      { file: "hardened_clay_stained_blue.png", name: "Blue Clay", color: "#1d4ed8" },
+      { file: "hardened_clay_stained_purple.png", name: "Purple Clay", color: "#7e22ce" },
+      { file: "hardened_clay_stained_magenta.png", name: "Magenta Clay", color: "#a21caf" },
+      { file: "hardened_clay_stained_pink.png", name: "Pink Clay", color: "#be185d" }
+    ]
+  },
+  {
+    id: "glazed_terracotta",
+    displayName: "Glazed Terracotta (১৬ রঙের সিরামিক)",
+    targetFile: "white_glazed_terracotta.png",
+    variants: [
+      { file: "light_gray_glazed_terracotta.png", name: "Light Gray Ceramic", color: "#cbd5e1" },
+      { file: "gray_glazed_terracotta.png", name: "Gray Ceramic", color: "#64748b" },
+      { file: "black_glazed_terracotta.png", name: "Black Ceramic", color: "#1e293b" },
+      { file: "brown_glazed_terracotta.png", name: "Brown Ceramic", color: "#78350f" },
+      { file: "red_glazed_terracotta.png", name: "Red Ceramic", color: "#ef4444" },
+      { file: "orange_glazed_terracotta.png", name: "Orange Ceramic", color: "#f97316" },
+      { file: "yellow_glazed_terracotta.png", name: "Yellow Ceramic", color: "#facc15" },
+      { file: "lime_glazed_terracotta.png", name: "Lime Ceramic", color: "#84cc16" },
+      { file: "green_glazed_terracotta.png", name: "Green Ceramic", color: "#22c55e" },
+      { file: "cyan_glazed_terracotta.png", name: "Cyan Ceramic", color: "#06b6d4" },
+      { file: "light_blue_glazed_terracotta.png", name: "Light Blue Ceramic", color: "#38bdf8" },
+      { file: "blue_glazed_terracotta.png", name: "Blue Ceramic", color: "#3b82f6" },
+      { file: "purple_glazed_terracotta.png", name: "Purple Ceramic", color: "#a855f7" },
+      { file: "magenta_glazed_terracotta.png", name: "Magenta Ceramic", color: "#d946ef" },
+      { file: "pink_glazed_terracotta.png", name: "Pink Ceramic", color: "#f472b6" }
+    ]
+  },
+  {
+    id: "chalk",
+    displayName: "Chalk & Chalk Bricks (১৬ রঙের চক ও চক ব্রিকস)",
+    targetFile: "chalk.png",
+    variants: [
+      { file: "chalk_white.png", name: "White Chalk", color: "#ffffff" },
+      { file: "chalk_black.png", name: "Black Chalk", color: "#1e293b" },
+      { file: "chalk_blue.png", name: "Blue Chalk", color: "#3b82f6" },
+      { file: "chalk_red.png", name: "Red Chalk", color: "#ef4444" },
+      { file: "chalk_yellow.png", name: "Yellow Chalk", color: "#facc15" },
+      { file: "chalk_green.png", name: "Green Chalk", color: "#22c55e" },
+      { file: "chalk_bricks_white.png", name: "White Chalk Bricks", color: "#ffffff" },
+      { file: "chalk_bricks_black.png", name: "Black Chalk Bricks", color: "#1e293b" },
+      { file: "chalk_bricks_blue.png", name: "Blue Chalk Bricks", color: "#3b82f6" },
+      { file: "chalk_bricks_red.png", name: "Red Chalk Bricks", color: "#ef4444" },
+      { file: "chalk_bricks_yellow.png", name: "Yellow Chalk Bricks", color: "#facc15" },
+      { file: "chalk_bricks_green.png", name: "Green Chalk Bricks", color: "#22c55e" }
+    ]
+  },
+  {
+    id: "neon",
+    displayName: "Neon Blocks (১৬ রঙের নিয়ন সলিড)",
+    targetFile: "neon_white.png",
+    variants: [
+      { file: "neon_black.png", name: "Neon Black", color: "#1e293b" },
+      { file: "neon_blue.png", name: "Neon Blue", color: "#38bdf8" },
+      { file: "neon_brown.png", name: "Neon Brown", color: "#b45309" },
+      { file: "neon_cyan.png", name: "Neon Cyan", color: "#06b6d4" },
+      { file: "neon_gray.png", name: "Neon Gray", color: "#64748b" },
+      { file: "neon_green.png", name: "Neon Green", color: "#22c55e" },
+      { file: "neon_light_blue.png", name: "Neon Light Blue", color: "#7dd3fc" },
+      { file: "neon_light_gray.png", name: "Neon Light Gray", color: "#cbd5e1" },
+      { file: "neon_lime.png", name: "Neon Lime", color: "#a3e635" },
+      { file: "neon_magenta.png", name: "Neon Magenta", color: "#f0abfc" },
+      { file: "neon_orange.png", name: "Neon Orange", color: "#fb923c" },
+      { file: "neon_pink.png", name: "Neon Pink", color: "#f472b6" },
+      { file: "neon_purple.png", name: "Neon Purple", color: "#c084fc" },
+      { file: "neon_red.png", name: "Neon Red", color: "#f87171" },
+      { file: "neon_yellow.png", name: "Neon Yellow", color: "#fde047" }
+    ]
+  },
+  {
+    id: "stone",
+    displayName: "Stone (পাথর ও এর মসৃণ/খোদাই রূপ)",
+    targetFile: "stone.png",
+    variants: [
+      { file: "smooth_stone.png", name: "Smooth Stone", color: "#94a3b8" },
+      { file: "stone_andesite.png", name: "Raw Andesite", color: "#78716c" },
+      { file: "stone_andesite_smooth.png", name: "Smooth Andesite", color: "#8a8580" },
+      { file: "engraved_andesite.png", name: "Engraved Andesite", color: "#6c6662" },
+      { file: "andesite_brick.png", name: "Andesite Brick", color: "#78716c" },
+      { file: "stone_diorite.png", name: "Raw Diorite", color: "#e2e8f0" },
+      { file: "stone_diorite_smooth.png", name: "Smooth Diorite", color: "#f1f5f9" },
+      { file: "engraved_diorite.png", name: "Engraved Diorite", color: "#cbd5e1" },
+      { file: "diorite_brick.png", name: "Diorite Brick", color: "#e2e8f0" },
+      { file: "stone_granite.png", name: "Raw Granite", color: "#b45309" },
+      { file: "stone_granite_smooth.png", name: "Smooth Granite", color: "#d97706" },
+      { file: "engraved_granite.png", name: "Engraved Granite", color: "#92400e" },
+      { file: "granite_brick.png", name: "Granite Brick", color: "#b45309" }
+    ]
+  },
+  {
+    id: "stonebrick",
+    displayName: "Stone Bricks (পাথরের ইট ফ্যামিলি)",
+    targetFile: "stonebrick.png",
+    variants: [
+      { file: "stonebrick_mossy.png", name: "Mossy Stone Bricks", color: "#4d7c0f" },
+      { file: "stonebrick_cracked.png", name: "Cracked Stone Bricks", color: "#64748b" },
+      { file: "stonebrick_carved.png", name: "Carved Stone Bricks", color: "#94a3b8" }
+    ]
+  },
+  {
+    id: "messy_stone",
+    displayName: "Messy Stone (রাফ পাথর ও ৬টি কমপ্রেসড স্তর)",
+    targetFile: "messy_stone.png",
+    variants: [
+      { file: "carved_messy_stone.png", name: "Carved Messy Stone", color: "#64748b" },
+      { file: "snowy_messy_stone.png", name: "Snowy Messy Stone", color: "#e0f2fe" },
+      { file: "snowy_messy_stone_side.png", name: "Snowy Messy Side", color: "#cbd5e1" },
+      { file: "compressed_messy_stone.png", name: "Compressed Messy Stone", color: "#475569" },
+      { file: "extra_compressed_messy_stone.png", name: "Extra Compressed", color: "#334155" },
+      { file: "super_compressed_messy_stone.png", name: "Super Compressed", color: "#1e293b" },
+      { file: "hyper_compressed_messy_stone.png", name: "Hyper Compressed", color: "#0f172a" },
+      { file: "ultra_compressed_messy_stone.png", name: "Ultra Compressed", color: "#090d16" },
+      { file: "mega_compressed_messy_stone.png", name: "Mega Compressed", color: "#04060a" }
+    ]
+  },
+  {
+    id: "ores",
+    displayName: "Ores (সব ওর্সের ভিত্তি)",
+    targetFile: "coal_ore.png",
+    variants: [
+      { file: "iron_ore.png", name: "Iron Ore", color: "#d97706" },
+      { file: "gold_ore.png", name: "Gold Ore", color: "#facc15" },
+      { file: "diamond_ore.png", name: "Diamond Ore", color: "#06b6d4" },
+      { file: "moonstone_ore.png", name: "Moonstone Ore", color: "#38bdf8" },
+      { file: "emerald_ore.png", name: "Emerald Ore", color: "#22c55e" },
+      { file: "lapis_ore.png", name: "Lapis Ore", color: "#2563eb" }
+    ]
+  },
+  {
+    id: "mineral_blocks",
+    displayName: "Mineral Blocks (খনিজ ব্লকসমূহ)",
+    targetFile: "iron_block.png",
+    variants: [
+      { file: "coal_block.png", name: "Coal Block", color: "#1e293b" },
+      { file: "gold_block.png", name: "Gold Block", color: "#facc15" },
+      { file: "diamond_block.png", name: "Diamond Block", color: "#06b6d4" },
+      { file: "moonstone_block.png", name: "Moonstone Block", color: "#38bdf8" },
+      { file: "emerald_block.png", name: "Emerald Block", color: "#22c55e" },
+      { file: "lapis_block.png", name: "Lapis Block", color: "#2563eb" }
+    ]
+  },
+  {
+    id: "dirt",
+    displayName: "Dirt & Soil (মাটি ও ফার্মল্যান্ড)",
+    targetFile: "dirt.png",
+    variants: [
+      { file: "coarse_dirt.png", name: "Coarse Dirt", color: "#78350f" },
+      { file: "farmland.png", name: "Farmland", color: "#451a03" },
+      { file: "fertilised_soil.png", name: "Fertilised Soil", color: "#292524" },
+      { file: "podzol_top.png", name: "Podzol Top", color: "#5c2b09" }
+    ]
+  },
+  {
+    id: "grass",
+    displayName: "Grass Top (ঘাসের টপ)",
+    targetFile: "grass_top.png",
+    variants: [
+      { file: "pine_grass.png", name: "Pine Grass", color: "#166534" },
+      { file: "pine_grass_block.png", name: "Pine Grass Block", color: "#15803d" },
+      { file: "jungle_grass_block.png", name: "Jungle Grass Block", color: "#16a34a" },
+      { file: "spectral_grass.png", name: "Spectral Grass", color: "#06b6d4" }
+    ]
+  },
+  {
+    id: "sand",
+    displayName: "Sand & Sandstone (বালি ও বেলেপাথর)",
+    targetFile: "sand.png",
+    variants: [
+      { file: "red_sand.png", name: "Red Sand", color: "#c2410c" },
+      { file: "sandstone.png", name: "Sandstone", color: "#e2b86e" },
+      { file: "sandstone_top.png", name: "Sandstone Top", color: "#edd39d" },
+      { file: "sandstone_bottom.png", name: "Sandstone Bottom", color: "#c49755" },
+      { file: "sandstone_normal.png", name: "Sandstone Normal", color: "#e2b86e" },
+      { file: "sandstone_brick.png", name: "Sandstone Brick", color: "#d4a359" },
+      { file: "chiseled_sandstone.png", name: "Chiseled Sandstone", color: "#c49755" },
+      { file: "cut_sandstone.png", name: "Cut Sandstone", color: "#e2b86e" },
+      { file: "red_sandstone.png", name: "Red Sandstone", color: "#ea580c" },
+      { file: "red_sandstone_top.png", name: "Red Sandstone Top", color: "#fb923c" },
+      { file: "red_sandstone_bottom.png", name: "Red Sandstone Bottom", color: "#c2410c" },
+      { file: "red_sandstone_normal.png", name: "Red Sandstone Normal", color: "#ea580c" },
+      { file: "red_sandstone_brick.png", name: "Red Sandstone Brick", color: "#c2410c" },
+      { file: "chiseled_red_sandstone.png", name: "Chiseled Red Sandstone", color: "#9a3412" },
+      { file: "cut_red_sandstone.png", name: "Cut Red Sandstone", color: "#ea580c" }
+    ]
+  },
+  {
+    id: "snow",
+    displayName: "Snow & Ice (তুষার ও বরফ)",
+    targetFile: "snow.png",
+    variants: [
+      { file: "packed_snow.png", name: "Packed Snow", color: "#e0f2fe" },
+      { file: "ice.png", name: "Ice", color: "#bae6fd" },
+      { file: "ice_brick.png", name: "Ice Brick", color: "#7dd3fc" }
+    ]
+  }
+];
+
+// =========================================================================
+// স্বতন্ত্র ১×১ সলিড ব্লক (Standalone 1x1 Solids)
+// =========================================================================
+const STANDALONE_BLOCKS = [
+  { name: "Brick (সাধারণ লাল ইট)", file: "brick.png" },
+  { name: "Crafting Table Top", file: "crafting_table_top.png" },
+  { name: "Crafting Table Side", file: "crafting_table_side.png" },
+  { name: "Furnace Front", file: "furnace_front.png" },
+  { name: "Furnace Side", file: "furnace_side.png" },
+  { name: "Furnace Top", file: "furnace_top.png" },
+  { name: "Wooden Chest Front", file: "chest_front.png" },
+  { name: "Wooden Chest Side", file: "chest_side.png" },
+  { name: "Wooden Chest Top", file: "chest_top.png" },
+  { name: "Wooden Chest Back", file: "chest_back.png" },
+  { name: "Iron Chest Front", file: "iron_chest_front.png" },
+  { name: "Iron Chest Side", file: "iron_chest_side.png" },
+  { name: "Iron Chest Top", file: "iron_chest_top_1.png" },
+  { name: "Iron Chest Bottom", file: "iron_chest_bottom.png" },
+  { name: "Iron Chest Back", file: "iron_chest_back.png" },
+  { name: "Moonstone Chest Front", file: "moonstone_chest_front.png" },
+  { name: "Moonstone Chest Side", file: "moonstone_chest_side.png" },
+  { name: "Moonstone Chest Top", file: "moonstone_chest_top.png" },
+  { name: "Moonstone Chest Bottom", file: "moonstone_chest_bottom.png" },
+  { name: "Moonstone Chest Back", file: "moonstone_chest_back.png" },
+  { name: "Protector", file: "protector.png" },
+  { name: "Protector Tribe", file: "protector_tribe.png" },
+  { name: "Protector Faction", file: "protector_faction.png" },
+  { name: "Moonstone Explosive Side", file: "moonstone_explosive_side.png" },
+  { name: "Moonstone Explosive Top", file: "moonstone_explosive_top.png" },
+  { name: "Bookshelf", file: "bookshelf.png" },
+  { name: "Empty Bookshelf", file: "bookshelf_empty.png" },
+  { name: "Fat Cactus Side", file: "cactus_side.png" },
+  { name: "Fat Cactus Top", file: "cactus_top.png" },
+  { name: "Dry Fat Cactus", file: "cactus_dry.png" },
+  { name: "Hay Block Side", file: "hay_block_side.png" },
+  { name: "Hay Block Top", file: "hay_block_top.png" },
+  { name: "Pine Cone Block Side", file: "pine_cone_block_side.png" },
+  { name: "Pine Cone Block Top", file: "pine_cone_block_top.png" },
+  { name: "Watermelon Side", file: "watermelon_side.png" },
+  { name: "Watermelon Top", file: "watermelon_top.png" },
+  { name: "Melon Side", file: "melon_side.png" },
+  { name: "Melon Top", file: "melon_top.png" },
+  { name: "Iron Watermelon Side", file: "iron_watermelon_side.png" },
+  { name: "Iron Watermelon Top", file: "iron_watermelon_top.png" },
+  { name: "Pumpkin Side", file: "pumpkin_side.png" },
+  { name: "Pumpkin Top", file: "pumpkin_top.png" },
+  { name: "Carved Pumpkin", file: "carved_pumpkin.png" },
+  { name: "Jack O'Lantern", file: "pumpkin_face_on.png" },
+  { name: "Fat Brown Mushroom", file: "fatBrownMushroom.png" },
+  { name: "Fat Red Mushroom", file: "fatRedMushroom.png" },
+  { name: "Brown Mushroom Block", file: "brown_mushroom_block.png" },
+  { name: "Red Mushroom Block", file: "red_mushroom_block.png" },
+  { name: "Mushroom Stem", file: "mushroom_stem.png" },
+  { name: "Bone Block Side", file: "bone_block_side.png" },
+  { name: "Bone Block Top", file: "bone_block_top.png" },
+  { name: "Leather Block Side", file: "leather_block_side.png" },
+  { name: "Leather Block Top", file: "leather_block_top.png" },
+  { name: "Obsidian", file: "obsidian.png" },
+  { name: "Magma", file: "magma.png" },
+  { name: "Bedrock", file: "bedrock.png" },
+  { name: "Glowstone", file: "glowstone.png" },
+  { name: "Sea Lantern", file: "sea_lantern.png" },
+  { name: "Redstone Lamp Off", file: "redstone_lamp_off.png" },
+  { name: "Redstone Lamp On", file: "redstone_lamp_on.png" },
+  { name: "Salvaging Table", file: "salvaging_table.png" },
+  { name: "Potion Table", file: "potion_table.png" },
+  { name: "Crate", file: "crate.png" },
+  { name: "Sponge", file: "sponge.png" },
+  { name: "Netherrack", file: "netherrack.png" },
+  { name: "Nether Brick", file: "nether_brick.png" },
+  { name: "Soul Sand", file: "soul_sand.png" },
+  { name: "End Stone", file: "end_stone.png" },
+  { name: "Gravel", file: "gravel.png" },
+  { name: "Green Stone", file: "green_stone.png" },
+  { name: "Green Bricks", file: "green_bricks.png" },
+  { name: "Dark Green Bricks", file: "dark_green_bricks.png" }
+];
+
+let loadedZip = null;
+let uploadedBaseImages = {}; 
+let uploadedStandalone = {}; 
+const reusableCanvas = document.createElement("canvas");
+const reusableCtx = reusableCanvas.getContext("2d", { willReadFrequently: true });
+
+function initUI() {
+  // ফুড ব্যারেল গ্রিড
+  const foodGrid = document.getElementById("foodVariantsGrid");
+  foodGrid.innerHTML = FOOD_BARREL_ITEMS.map((item, idx) => `
+    <div class="variant-item">
+      <div class="variant-info">
+        <input type="checkbox" id="chk_food_${idx}" checked>
+        <label for="chk_food_${idx}">${item.name}</label>
+      </div>
+      <input type="color" id="col_food_${idx}" class="color-picker" value="${item.color}" title="রঙ পরিবর্তন করুন">
+    </div>
+  `).join("");
+
+  // বেস কনফিগ UI
+  const baseBox = document.getElementById("baseGeneratorsContainer");
+  baseBox.innerHTML = "";
+
+  BASE_CONFIGS.forEach((config, idx) => {
+    const card = document.createElement("div");
+    card.className = "card";
+    card.innerHTML = `
+      <h2>
+        <span>২.${idx + 1} বেস: <b style="color:#60a5fa;">${config.displayName}</b></span>
+        <span class="badge">${config.targetFile}</span>
+      </h2>
+      <div class="upload-box" onclick="document.getElementById('input_${config.id}').click()">
+        <span id="label_${config.id}">📤 আপলোড করুন: <b>${config.displayName}</b></span>
+        <input type="file" id="input_${config.id}" accept="image/png" onchange="handleBaseUpload(event, '${config.id}')">
+      </div>
+      <div class="preview-container" id="prev_box_${config.id}" style="display:none;">
+        <img class="preview-img" id="img_prev_${config.id}">
+        <span style="font-size:0.8rem; color:#10b981;">✅ লোড হয়েছে! নিচে রঙ ও টিক কাস্টমাইজ করুন:</span>
+      </div>
+      <div class="variant-grid">
+        ${config.variants.map((v, vIdx) => `
+          <div class="variant-item">
+            <div class="variant-info">
+              <input type="checkbox" id="chk_${config.id}_${vIdx}" checked>
+              <label for="chk_${config.id}_${vIdx}" title="${v.file}">${v.name}</label>
+            </div>
+            <input type="color" id="col_${config.id}_${vIdx}" class="color-picker" value="${v.color}" title="রঙ পরিবর্তন করুন">
+          </div>
+        `).join("")}
+      </div>
+    `;
+    baseBox.appendChild(card);
+  });
+
+  // স্ট্যান্ডঅ্যালোন UI
+  const standBox = document.getElementById("standaloneContainer");
+  standBox.innerHTML = "";
+
+  STANDALONE_BLOCKS.forEach((b, idx) => {
+    const div = document.createElement("div");
+    div.className = "standalone-item";
+    div.innerHTML = `
+      <div style="display:flex; justify-content:space-between; margin-bottom:5px;">
+        <b>${b.name}</b>
+        <span class="badge">${b.file}</span>
+      </div>
+      <div class="upload-box" style="padding:6px;" onclick="document.getElementById('input_stand_${idx}').click()">
+        <span id="label_stand_${idx}" style="font-size:0.75rem;">📁 আপলোড</span>
+        <input type="file" id="input_stand_${idx}" accept="image/png" onchange="handleStandaloneUpload(event, '${b.file}', ${idx})">
+      </div>
+    `;
+    standBox.appendChild(div);
+  });
+}
+
+// ডিফল্ট জিপ হ্যান্ডলার
+document.getElementById('defaultZipInput').addEventListener('change', async function(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  document.getElementById('zipStatus').innerText = "⏳ জিপ ফাইল পড়া হচ্ছে...";
+  try {
+    loadedZip = await JSZip.loadAsync(file);
+    document.getElementById('zipStatus').innerText = "✅ অফিশিয়াল প্যাক কানেক্টেড! (ডিফল্ট ফাইলগুলো প্রস্তুত)";
+  } catch (err) {
+    document.getElementById('zipStatus').innerText = "❌ ZIP ফাইল পড়তে ব্যর্থ হয়েছে!";
+    loadedZip = null;
+  }
+});
+
+function handleBarrelUpload(event, part) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      barrelImages[part] = img;
+      document.getElementById(`label_barrel_${part}`).innerText = `✅ লোড হয়েছে (${file.name})`;
+      document.getElementById(`label_barrel_${part}`).style.color = "#10b981";
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleBaseUpload(event, configId) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      uploadedBaseImages[configId] = img;
+      document.getElementById(`img_prev_${configId}`).src = e.target.result;
+      document.getElementById(`prev_box_${configId}`).style.display = "flex";
+      document.getElementById(`label_${configId}`).innerText = `🔄 চেঞ্জ করুন (${file.name})`;
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+function handleStandaloneUpload(event, filename, idx) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      uploadedStandalone[filename] = img;
+      document.getElementById(`label_stand_${idx}`).innerText = `✅ লোড হয়েছে (${file.name})`;
+      document.getElementById(`label_stand_${idx}`).style.color = "#10b981";
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ভাইব্রেন্ট কালার ব্লেন্ডার (Alpha preserving & anti-blowout)
+function vibrantTint(baseImg, hexColor, isGlass = false) {
+  reusableCanvas.width = baseImg.width;
+  reusableCanvas.height = baseImg.height;
+  reusableCtx.clearRect(0, 0, baseImg.width, baseImg.height);
+  reusableCtx.drawImage(baseImg, 0, 0);
+
+  const imgData = reusableCtx.getImageData(0, 0, reusableCanvas.width, reusableCanvas.height);
+  const data = imgData.data;
+
+  const rT = parseInt(hexColor.substr(1, 2), 16);
+  const gT = parseInt(hexColor.substr(3, 2), 16);
+  const bT = parseInt(hexColor.substr(5, 2), 16);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const a = data[i + 3];
+    if (a === 0) continue; // স্বচ্ছ পিক্সেল অক্ষত থাকবে
+
+    const lum = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+    // অ্যান্টি-ব্লোআউট কন্ট্রোল
+    data[i] = Math.min(255, (lum * rT) / 205);
+    data[i + 1] = Math.min(255, (lum * gT) / 205);
+    data[i + 2] = Math.min(255, (lum * bT) / 205);
+    
+    // গ্লাসের ক্ষেত্রে আলফা লক রাখা
+    if (isGlass) {
+      data[i + 3] = a;
+    }
+  }
+
+  reusableCtx.putImageData(imgData, 0, 0);
+  return reusableCanvas.toDataURL("image/png").split(',')[1];
+}
+
+// মেইন জেনারেটর ইঞ্জিন
+async function startGeneration() {
+  const btn = document.getElementById("generateBtn");
+  const status = document.getElementById("processStatus");
+  const pBox = document.getElementById("progressBox");
+  const pBar = document.getElementById("progressBar");
+
+  btn.disabled = true;
+  pBox.style.display = "block";
+  pBar.style.width = "0%";
+  status.innerText = "প্রসেস শুরু হচ্ছে...";
+
+  const outZip = new JSZip();
+  const texturesFolder = outZip.folder("textures");
+
+  let totalTasks = STANDALONE_BLOCKS.length + FOOD_BARREL_ITEMS.length * 3;
+  BASE_CONFIGS.forEach(c => totalTasks += (1 + c.variants.length));
+  let completed = 0;
+
+  function updateProgress() {
+    completed++;
+    const pct = Math.min(100, Math.round((completed / totalTasks) * 100));
+    pBar.style.width = pct + "%";
+    status.innerText = `প্রসেসিং চলছে... (${pct}%)`;
+  }
+
+  const yieldThread = () => new Promise(r => setTimeout(r, 0));
+
+  // ১. ফুড ব্যারেল প্রসেস (Triple Base)
+  const bSide = barrelImages.side;
+  const bTop = barrelImages.top || barrelImages.side;
+  const bBottom = barrelImages.bottom || barrelImages.side;
+
+  for (let i = 0; i < FOOD_BARREL_ITEMS.length; i++) {
+    const item = FOOD_BARREL_ITEMS[i];
+    const isChecked = document.getElementById(`chk_food_${i}`).checked;
+    const color = document.getElementById(`col_food_${i}`).value;
+
+    if (isChecked) {
+      if (item.isPotato) {
+        if (bSide) {
+          texturesFolder.file("potato_block.png", vibrantTint(bSide, color), {base64: true});
+        } else if (loadedZip) {
+          const match = loadedZip.file(/(^|\/)potato_block\.png$/i)[0];
+          if (match) texturesFolder.file("potato_block.png", await match.async("uint8array"));
+        }
+      } else if (item.isBread) {
+        if (bTop) texturesFolder.file("bread_block_top.png", vibrantTint(bTop, color), {base64: true});
+        if (bSide) {
+          const sData = vibrantTint(bSide, color);
+          texturesFolder.file("bread_block_side.png", sData, {base64: true});
+          texturesFolder.file("bread_block_front.png", sData, {base64: true});
+          texturesFolder.file("bread_block_back.png", sData, {base64: true});
+        }
+      } else {
+        if (bTop) texturesFolder.file(`${item.prefix}_top.png`, vibrantTint(bTop, color), {base64: true});
+        if (bSide) texturesFolder.file(`${item.prefix}_side.png`, vibrantTint(bSide, color), {base64: true});
+        if (bBottom) texturesFolder.file(`${item.prefix}_bottom.png`, vibrantTint(bBottom, color), {base64: true});
+      }
+    }
+    updateProgress();
+    if (i % 3 === 0) await yieldThread();
+  }
+
+  // ২. বেস ইমেজ প্রসেস
+  for (const config of BASE_CONFIGS) {
+    const baseImg = uploadedBaseImages[config.id];
+
+    if (baseImg) {
+      reusableCanvas.width = baseImg.width;
+      reusableCanvas.height = baseImg.height;
+      reusableCtx.clearRect(0, 0, baseImg.width, baseImg.height);
+      reusableCtx.drawImage(baseImg, 0, 0);
+      const base64 = reusableCanvas.toDataURL("image/png").split(',')[1];
+      texturesFolder.file(config.targetFile, base64, {base64: true});
+
+      // Stripped Log হলে ব্যাকগ্রাউন্ডে _top ফাইলটিতেও সেইম টেক্সচার অটো-হ্যান্ডেল করা
+      if (config.isStrippedLog) {
+        const topName = config.targetFile.replace('.png', '_top.png');
+        texturesFolder.file(topName, base64, {base64: true});
+      }
+    } else if (loadedZip) {
+      const match = loadedZip.file(new RegExp('(^|/)' + config.targetFile + '$', 'i'))[0];
+      if (match) texturesFolder.file(config.targetFile, await match.async("uint8array"));
+    }
+    updateProgress();
+
+    for (let i = 0; i < config.variants.length; i++) {
+      const v = config.variants[i];
+      const isChecked = document.getElementById(`chk_${config.id}_${i}`).checked;
+      const chosenColor = document.getElementById(`col_${config.id}_${i}`).value;
+
+      if (baseImg && isChecked) {
+        const base64Data = vibrantTint(baseImg, chosenColor, !!config.isGlass);
+        texturesFolder.file(v.file, base64Data, {base64: true});
+
+        if (config.isStrippedLog) {
+          const topName = v.file.replace('.png', '_top.png');
+          texturesFolder.file(topName, base64Data, {base64: true});
+        }
+      } else if (loadedZip) {
+        const match = loadedZip.file(new RegExp('(^|/)' + v.file + '$', 'i'))[0];
+        if (match) texturesFolder.file(v.file, await match.async("uint8array"));
+      }
+
+      updateProgress();
+      if (i % 4 === 0) await yieldThread();
+    }
+  }
+
+  // ৩. স্ট্যান্ডঅ্যালোন ১×১ সলিড প্রসেস
+  for (const b of STANDALONE_BLOCKS) {
+    const userImg = uploadedStandalone[b.file];
+    if (userImg) {
+      reusableCanvas.width = userImg.width;
+      reusableCanvas.height = userImg.height;
+      reusableCtx.clearRect(0, 0, userImg.width, userImg.height);
+      reusableCtx.drawImage(userImg, 0, 0);
+      texturesFolder.file(b.file, reusableCanvas.toDataURL("image/png").split(',')[1], {base64: true});
+    } else if (loadedZip) {
+      const match = loadedZip.file(new RegExp('(^|/)' + b.file + '$', 'i'))[0];
+      if (match) texturesFolder.file(b.file, await match.async("uint8array"));
+    }
+    updateProgress();
+    await yieldThread();
+  }
+
+  status.innerText = "📦 জিপ কম্প্রেস করা হচ্ছে...";
+  await yieldThread();
+
+  const blob = await outZip.generateAsync({ type: "blob", compression: "STORE" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "Bloxd_Master_Survival_1x1_Pack.zip";
+  a.click();
+
+  status.innerText = "🎉 অভিনন্দন! শতভাগ নির্ভুল ১×১ সলিড প্যাক ডাউনলোড সম্পন্ন হয়েছে!";
+  btn.disabled = false;
+}
+
+initUI();
+</script>
+
+</body>
+</html>

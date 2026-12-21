@@ -1,0 +1,6 @@
+{
+  "name": "Zayro Studio",
+  "description": "Dark-themed Bloxd.io gaming community hub for @bloxd-ZayroYT featuring YouTube showcases, real-time chat media, resource packs, and playable mini-games.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

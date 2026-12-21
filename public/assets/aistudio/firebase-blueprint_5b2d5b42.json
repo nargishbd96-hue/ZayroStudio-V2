@@ -1,0 +1,105 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile memory storing identity, avatar, bio, unlocked trophies, XP, saved videos, downloaded packs, and personal best mini-game score.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "username": {
+          "type": "string",
+          "description": "Player display handle in Zayro Studio.",
+          "minLength": 2,
+          "maxLength": 32
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Verified account email address (PII, owner-only access).",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "bio": {
+          "type": "string",
+          "description": "Short player bio shown in the profile card.",
+          "minLength": 0,
+          "maxLength": 280
+        },
+        "avatarUrl": {
+          "type": "string",
+          "description": "Profile picture URL or studio avatar path.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "trophies": {
+          "type": "array",
+          "description": "Unlocked achievement trophy titles (bounded list up to 20)."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Total profile XP earned from studio activities."
+        },
+        "downloadsCount": {
+          "type": "number",
+          "description": "Count of packs downloaded by the player."
+        },
+        "messagesSentCount": {
+          "type": "number",
+          "description": "Count of community chat messages sent by the player."
+        },
+        "bestMiniGameScore": {
+          "type": "number",
+          "description": "Personal high score in Zayro's Voxel Dash mini-game."
+        },
+        "savedVideoIds": {
+          "type": "array",
+          "description": "Saved ZayroYT video IDs (bounded list up to 50)."
+        },
+        "downloadedPackIds": {
+          "type": "array",
+          "description": "IDs of packs downloaded by the player (bounded list up to 100)."
+        },
+        "joinDate": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "email",
+        "bio",
+        "avatarUrl",
+        "trophies",
+        "xp",
+        "downloadsCount",
+        "messagesSentCount",
+        "bestMiniGameScore",
+        "savedVideoIds",
+        "downloadedPackIds",
+        "joinDate",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile memory document keyed by Firebase Auth UID."
+    }
+  }
+}
