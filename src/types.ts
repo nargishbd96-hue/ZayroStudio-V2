@@ -15,6 +15,7 @@ export type NavTab =
   | 'bloxd-survival'
   | 'base-game'
   | 'games'
+  | 'codm'
   | 'strategy-board'
   | 'giveaway'
   | 'social'

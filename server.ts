@@ -42,12 +42,31 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR =
   path.basename(__dirname) === 'dist-server' ? path.resolve(__dirname, '..') : __dirname;
-const DATA_DIR = path.resolve(ROOT_DIR, '.data');
+const DATA_DIR = process.env.ZAYRO_DATA_DIR?.trim()
+  ? path.resolve(process.env.ZAYRO_DATA_DIR.trim())
+  : path.resolve(ROOT_DIR, '.data');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const STORE_FILE = path.resolve(DATA_DIR, 'studio-store.json');
+const SECRET_FILE = path.resolve(DATA_DIR, 'session-secret.key');
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+
+function loadOrCreateSessionSecret(): string {
+  const envSecret = process.env.SESSION_SECRET?.trim();
+  if (envSecret) return envSecret;
+  try {
+    if (fs.existsSync(SECRET_FILE)) {
+      const saved = fs.readFileSync(SECRET_FILE, 'utf8').trim();
+      if (saved.length >= 32) return saved;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SECRET_FILE, generated, 'utf8');
+    return generated;
+  } catch {
+    return crypto.randomBytes(32).toString('hex');
+  }
+}
 
 const PORT = Number(process.env.PORT) || 3000;
 const SESSION_COOKIE = 'zayro_session';
@@ -55,7 +74,7 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const MAX_PACK_BYTES = 200 * 1024 * 1024;
 const MAX_CLIP_BYTES = 60 * 1024 * 1024;
-const SESSION_SECRET = process.env.SESSION_SECRET?.trim() || crypto.randomBytes(32).toString('hex');
+const SESSION_SECRET = loadOrCreateSessionSecret();
 const RAW_REDIS_URL = (process.env.UPSTASH_REDIS_REST_URL?.trim() || '').replace(/\/+$/, '');
 const RAW_REDIS_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN?.trim() || '';
 const IS_VALID_REDIS_URL = (() => {
@@ -613,6 +632,13 @@ async function loadStoreFromRedisIfConfigured(): Promise<void> {
         store.ranks.push(sysRank);
       }
     }
+    const ownerAfterRedis = store.users.find(
+      (u) => u.username.toLowerCase() === 'zayrobangladeshyt'
+    );
+    const envAdminPass = process.env.ZAYRO_ADMIN_PASSWORD?.trim();
+    if (ownerAfterRedis && !ownerAfterRedis.passwordHash && envAdminPass) {
+      ownerAfterRedis.passwordHash = hashPassword(envAdminPass);
+    }
     migrateLegacyAssetsInStore(store);
   } catch (err) {
     console.error('Failed to load store from Upstash Redis:', err);
@@ -634,14 +660,21 @@ async function flushPersistAsync(): Promise<void> {
     await fs.promises.writeFile(tmpFile, payload, 'utf8');
     await fs.promises.rename(tmpFile, STORE_FILE);
     if (REDIS_URL && REDIS_TOKEN) {
-      void fetch(`${REDIS_URL}/set/${encodeURIComponent(REDIS_KEY)}`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${REDIS_TOKEN}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(payload),
-      }).catch(() => {});
+      try {
+        const res = await fetch(`${REDIS_URL}/set/${encodeURIComponent(REDIS_KEY)}`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${REDIS_TOKEN}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          console.error(`Upstash Redis save failed (${res.status}): ${res.statusText}`);
+        }
+      } catch (redisErr) {
+        console.error('Upstash Redis save network error:', redisErr);
+      }
     }
   } catch (err) {
     console.error('Failed to persist store:', err);
@@ -2011,7 +2044,10 @@ async function startServer(): Promise<void> {
   // Auth Routes
   app.get('/api/auth/status', (_req, res) => {
     const owner = store.users.find((u) => u.username.toLowerCase() === 'zayrobangladeshyt');
-    res.json({ zayroNeedsSetup: !owner?.passwordHash });
+    res.json({
+      zayroNeedsSetup: !owner?.passwordHash,
+      persistenceMode: REDIS_URL && REDIS_TOKEN ? 'redis+disk' : 'disk-only',
+    });
   });
 
   app.get('/api/auth/me', (req, res) => {
@@ -2047,7 +2083,7 @@ async function startServer(): Promise<void> {
 
       owner.name = name;
       owner.passwordHash = await hashPasswordAsync(password);
-      schedulePersist();
+      await flushPersistAsync();
 
       const token = signToken(owner.id);
       setSessionCookie(req, res, token);
@@ -2133,7 +2169,7 @@ async function startServer(): Promise<void> {
       };
 
       store.users.push(newUser);
-      schedulePersist();
+      await flushPersistAsync();
 
       const pub = toPublicUser(newUser);
       broadcastAll('member:joined', pub);
@@ -5658,6 +5694,16 @@ async function startServer(): Promise<void> {
       broadcastPresenceCount();
     });
   });
+
+  // Keep WebSocket connections alive on Render/Cloud Run proxies (25s ping/pong heartbeat)
+  const wsHeartbeat = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.readyState === WebSocket.OPEN) {
+        client.ping();
+      }
+    }
+  }, 25_000);
+  wss.on('close', () => clearInterval(wsHeartbeat));
 
   // Render reverse proxy expects keepAliveTimeout > 60s to prevent intermittent 502 Bad Gateway errors
   server.keepAliveTimeout = 120_000;

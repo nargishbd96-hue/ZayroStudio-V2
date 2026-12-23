@@ -17,6 +17,7 @@ export const EntryAuthGate: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [backendOffline, setBackendOffline] = useState(false);
   const [serverWaking, setServerWaking] = useState(false);
+  const [persistenceMode, setPersistenceMode] = useState<'redis+disk' | 'disk-only' | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -31,10 +32,14 @@ export const EntryAuthGate: React.FC = () => {
           if (active) setBackendOffline(true);
           return;
         }
-        const data = (await res.json()) as { zayroNeedsSetup?: boolean };
+        const data = (await res.json()) as {
+          zayroNeedsSetup?: boolean;
+          persistenceMode?: 'redis+disk' | 'disk-only';
+        };
         if (active) {
           setBackendOffline(false);
           setServerWaking(false);
+          if (data.persistenceMode) setPersistenceMode(data.persistenceMode);
           if (data.zayroNeedsSetup) {
             setZayroNeedsSetup(true);
           }
@@ -194,6 +199,12 @@ export const EntryAuthGate: React.FC = () => {
               </div>
             )}
 
+            {persistenceMode === 'disk-only' && !backendOffline && (
+              <div className="p-3 rounded-lg bg-sky-950/40 border border-sky-700/50 text-[11px] text-sky-200 leading-relaxed">
+                <strong>Temporary Storage Notice:</strong> Connect <code>UPSTASH_REDIS_REST_URL</code> + <code>UPSTASH_REDIS_REST_TOKEN</code> (free tier) or set <code>ZAYRO_ADMIN_PASSWORD</code> in Render/host environment variables so accounts and passwords never reset when the server restarts.
+              </div>
+            )}
+
             {tab === 'zayro-setup' && (
               <div className="p-3.5 rounded-lg bg-amber-950/40 border border-amber-700/50 text-xs text-amber-200 leading-relaxed flex items-start gap-2.5">
                 <Shield className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
@@ -226,6 +237,8 @@ export const EntryAuthGate: React.FC = () => {
                 <UserIcon className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
+                  name="name"
+                  autoComplete="name"
                   required={tab === 'signup'}
                   minLength={2}
                   maxLength={40}
@@ -245,6 +258,8 @@ export const EntryAuthGate: React.FC = () => {
                 <span className="text-slate-500 text-sm absolute left-3 top-1/2 -translate-y-1/2">@</span>
                 <input
                   type="text"
+                  name="username"
+                  autoComplete="username"
                   required
                   readOnly={tab === 'zayro-setup'}
                   minLength={3}
@@ -263,6 +278,8 @@ export const EntryAuthGate: React.FC = () => {
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
+                  name="password"
+                  autoComplete={tab === 'login' ? 'current-password' : 'new-password'}
                   required
                   minLength={6}
                   maxLength={72}

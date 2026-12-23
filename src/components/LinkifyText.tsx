@@ -57,13 +57,34 @@ export const LinkifyText: React.FC<LinkifyTextProps> = ({ text, className }) => 
     const safeHref = toSafeHref(url);
 
     if (safeHref) {
+      let isSameOrigin = false;
+      try {
+        isSameOrigin =
+          typeof window !== 'undefined' &&
+          new URL(safeHref).origin === window.location.origin;
+      } catch {
+        isSameOrigin = false;
+      }
+
       nodes.push(
         <a
           key={`${start}-${safeHref}`}
           href={safeHref}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={(e) => e.stopPropagation()}
+          target={isSameOrigin ? undefined : '_blank'}
+          rel={isSameOrigin ? undefined : 'noopener noreferrer'}
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isSameOrigin) {
+              try {
+                const parsed = new URL(safeHref);
+                e.preventDefault();
+                window.history.pushState({}, '', `${parsed.pathname}${parsed.search}${parsed.hash}`);
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              } catch {
+                // fallback to default navigation
+              }
+            }
+          }}
           className="text-emerald-400 hover:text-emerald-300 underline decoration-emerald-500/50 underline-offset-2 break-all transition-colors"
         >
           {url}

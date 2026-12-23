@@ -8,6 +8,7 @@ import {
   Clapperboard,
   Code2,
   Compass,
+  Crosshair,
   Crown,
   FileText,
   Frame,
@@ -103,6 +104,7 @@ import { CodeStudioSection } from './components/CodeStudioSection';
 import { ScreenRecorderSection } from './components/ScreenRecorderSection';
 import { BaseGameSection } from './components/BaseGameSection';
 import { GamesSection } from './components/GamesSection';
+import { CodmArenaGame } from './games/codm/CodmArenaGame';
 import { GiveawaySection } from './components/GiveawaySection';
 import { SocialSection } from './components/SocialSection';
 import { WikiSection } from './components/WikiSection';
@@ -456,6 +458,7 @@ const TAB_TO_CATEGORY: Record<NavTab, NavCategoryId> = {
   'bloxd-survival': 'play',
   'base-game': 'play',
   games: 'play',
+  codm: 'play',
   'strategy-board': 'strategy',
   resources: 'creator',
   'texture-maker': 'creator',
@@ -467,12 +470,39 @@ const TAB_TO_CATEGORY: Record<NavTab, NavCategoryId> = {
   admin: 'admin',
 };
 
+function getPortalForTab(tabId: NavTab): StudioPortalMode | null {
+  if (tabId === 'hub') return null;
+  if (tabId === 'games' || tabId === 'codm' || tabId === 'bloxd-survival' || tabId === 'base-game') {
+    return 'games';
+  }
+  if (
+    tabId === 'posts' ||
+    tabId === 'resources' ||
+    tabId === 'videos' ||
+    tabId === 'live' ||
+    tabId === 'giveaway' ||
+    tabId === 'social' ||
+    tabId === 'profiles' ||
+    tabId === 'admin'
+  ) {
+    return 'zayro';
+  }
+  return 'bloxd';
+}
+
 function getInitialTabFromUrl(): NavTab {
   if (typeof window === 'undefined') return 'hub';
   try {
-    const raw = new URLSearchParams(window.location.search).get('tab')?.trim() as NavTab | undefined;
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('tab')?.trim() as NavTab | undefined;
+    const view = params.get('view')?.trim();
+    if (raw === 'games' && view === 'codm') return 'codm';
     if (raw && raw in TAB_TO_CATEGORY) {
       return raw;
+    }
+    const hashTab = window.location.hash.replace(/^#\/?/, '').trim() as NavTab;
+    if (hashTab && hashTab in TAB_TO_CATEGORY) {
+      return hashTab;
     }
   } catch {
     // ignore URL parse failure
@@ -525,14 +555,13 @@ const StudioShell: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialTabFromUrl());
   const [portalMode, setPortalMode] = useState<'select' | StudioPortalMode>(() => {
     try {
-      const p = new URLSearchParams(window.location.search).get('tab');
-      if (p) {
-        if (p === 'games' || p === 'bloxd-survival' || p === 'base-game') return 'games';
-        if (p === 'posts' || p === 'resources' || p === 'videos' || p === 'live' || p === 'giveaway' || p === 'social' || p === 'admin') {
-          return 'zayro';
-        }
-        return 'bloxd';
+      const initial = getInitialTabFromUrl();
+      if (initial !== 'hub') {
+        const target = getPortalForTab(initial);
+        if (target) return target;
       }
+      const p = new URLSearchParams(window.location.search).get('portal');
+      if (p === 'games' || p === 'zayro' || p === 'bloxd') return p;
     } catch {
       // ignore URL parsing issues
     }
@@ -574,7 +603,8 @@ const StudioShell: React.FC = () => {
       const url = new URL(window.location.href);
       if (url.searchParams.get('tab') !== activeTab) {
         url.searchParams.set('tab', activeTab);
-        window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        if (activeTab !== 'games') url.searchParams.delete('view');
+        window.history.pushState({}, '', `${url.pathname}${url.search}${url.hash}`);
       }
     } catch {
       // ignore history update restriction
@@ -582,9 +612,26 @@ const StudioShell: React.FC = () => {
   }, [activeTab, studioUser]);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const nextTab = getInitialTabFromUrl();
+      setActiveTab(nextTab);
+      const nextPortal = getPortalForTab(nextTab);
+      if (nextPortal) setPortalMode(nextPortal);
+      const cat = TAB_TO_CATEGORY[nextTab];
+      if (cat && cat !== 'hub') {
+        setExpandedCategories((prev) => ({ ...prev, [cat]: true }));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  useEffect(() => {
     if (!studioUser) return;
     const canSeeAdmin = studioUser.isOwner || permissions.isAdmin;
     if (activeTab === 'admin' && !canSeeAdmin) {
+      setPortalMode('zayro');
       setActiveTab('posts');
     }
   }, [activeTab, studioUser, permissions.isAdmin]);
@@ -1061,7 +1108,9 @@ const StudioShell: React.FC = () => {
       )
     );
     void authFetch(`/api/notifications/${encodeURIComponent(notifId)}/read`, { method: 'POST' });
+    setPortalMode('bloxd');
     setActiveTab('chat');
+    setExpandedCategories((prev) => ({ ...prev, community: true }));
     setRequestedChatRoomId(roomId);
     setNotificationsOpen(false);
     setLiveNotifToast(null);
@@ -1089,6 +1138,8 @@ const StudioShell: React.FC = () => {
         mode,
         nonce: Date.now(),
       });
+      setPortalMode('bloxd');
+      setExpandedCategories((prev) => ({ ...prev, community: true }));
       setActiveTab('meetings');
     }
   };
@@ -1119,6 +1170,12 @@ const StudioShell: React.FC = () => {
           label: 'Games Hub',
           subtitle: '12+ games made by Zayro',
           icon: Gamepad2,
+        },
+        {
+          id: 'codm',
+          label: 'CODM 3D Ops',
+          subtitle: 'Multiplayer 6-Zone Team/Solo FPS',
+          icon: Crosshair,
         },
       ],
     },
@@ -1389,10 +1446,14 @@ const StudioShell: React.FC = () => {
       : navCategories.find((c) => c.items.some((item) => item.id === activeTab)) ?? navCategories[0];
 
   const selectTabWithCategory = (tabId: NavTab) => {
+    const targetPortal = getPortalForTab(tabId);
+    if (targetPortal && portalMode !== 'select' && portalMode !== targetPortal) {
+      setPortalMode(targetPortal);
+    }
     setActiveTab(tabId);
-    const ownerCat = navCategories.find((c) => c.items.some((item) => item.id === tabId));
-    if (ownerCat) {
-      setExpandedCategories((prev) => ({ ...prev, [ownerCat.id]: true }));
+    const ownerCat = TAB_TO_CATEGORY[tabId];
+    if (ownerCat && ownerCat !== 'hub') {
+      setExpandedCategories((prev) => ({ ...prev, [ownerCat]: true }));
     }
   };
 
@@ -2007,6 +2068,15 @@ const StudioShell: React.FC = () => {
                   }}
                   onLeaderboardUpdate={setLeaderboard}
                   onMelonLeaderboardUpdate={setMelonLeaderboard}
+                  sendWsEvent={sendWsEvent}
+                  subscribeWsEvent={subscribeWsEvent}
+                  wsConnected={wsConnected}
+                  selfSocketId={selfSocketId}
+                />
+              )}
+
+              {activeTab === 'codm' && (
+                <CodmArenaGame
                   sendWsEvent={sendWsEvent}
                   subscribeWsEvent={subscribeWsEvent}
                   wsConnected={wsConnected}

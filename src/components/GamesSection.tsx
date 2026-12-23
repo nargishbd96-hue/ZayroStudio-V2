@@ -341,7 +341,31 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   });
 
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
-  const [hubView, setHubView] = useState<'zayro' | 'codm' | 'classic'>('zayro');
+  const [hubView, setHubView] = useState<'zayro' | 'codm' | 'classic'>(() => {
+    if (typeof window === 'undefined') return 'zayro';
+    try {
+      const v = new URLSearchParams(window.location.search).get('view');
+      if (v === 'codm' || v === 'classic' || v === 'zayro') return v;
+    } catch {
+      // ignore URL error
+    }
+    return 'zayro';
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get('tab') === 'games') {
+        if (url.searchParams.get('view') !== hubView) {
+          url.searchParams.set('view', hubView);
+          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, [hubView]);
   const [score, setScore] = useState(0);
   const [diamonds, setDiamonds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -858,43 +882,52 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Switcher: Games Made by Zayro (12) vs CODM Reactor Ops 3D vs More Arcade & Web Games */}
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
+      {/* Mobile-Safe Top Switcher: Always shows all 3 tabs cleanly without overflow */}
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2 border-b border-slate-800 pb-3">
         <button
           type="button"
           onClick={() => setHubView('zayro')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold border transition-colors min-w-0 ${
             hubView === 'zayro'
               ? 'bg-cyan-500 border-cyan-400 text-slate-950'
               : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
           }`}
         >
-          <Sparkles className="w-4 h-4" />
-          <span>Games Made by Zayro (12)</span>
+          <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">Zayro (12)</span>
+            <span className="hidden sm:inline">Games Made by Zayro (12)</span>
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setHubView('codm')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold border transition-colors min-w-0 ${
             hubView === 'codm'
               ? 'bg-amber-400 border-amber-300 text-slate-950'
               : 'bg-slate-900 border-amber-500/40 text-amber-300 hover:border-amber-400'
           }`}
         >
-          <Crosshair className="w-4 h-4" />
-          <span>CODM Reactor Ops 3D (Multiplayer)</span>
+          <Crosshair className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">CODM 3D</span>
+            <span className="hidden sm:inline">CODM Reactor Ops 3D</span>
+          </span>
         </button>
         <button
           type="button"
           onClick={() => setHubView('classic')}
-          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-colors whitespace-nowrap ${
+          className={`inline-flex items-center justify-center gap-1.5 px-2 sm:px-4 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold border transition-colors min-w-0 ${
             hubView === 'classic'
               ? 'bg-emerald-500 border-emerald-400 text-slate-950'
               : 'bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-600'
           }`}
         >
-          <Globe className="w-4 h-4" />
-          <span>More Arcade &amp; Web Games ({allCatalogGames.length})</span>
+          <Globe className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">
+            <span className="sm:hidden">Web ({allCatalogGames.length})</span>
+            <span className="hidden sm:inline">More Arcade &amp; Web Games ({allCatalogGames.length})</span>
+          </span>
         </button>
       </div>
 
