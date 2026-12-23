@@ -35,6 +35,7 @@ import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { MelonSlicesGame } from './MelonSlicesGame';
 import { DiamondSnakeGame } from './DiamondSnakeGame';
 import { ZayroGamesPortal } from '../games/ZayroGamesPortal';
+import { CodmArenaGame } from '../games/codm/CodmArenaGame';
 
 interface GamesSectionProps {
   leaderboard: LeaderboardEntry[];
@@ -46,6 +47,10 @@ interface GamesSectionProps {
   onGamesUpdated: (customGames: CustomGameEntry[], removedGameIds: string[]) => void;
   onLeaderboardUpdate: (entries: LeaderboardEntry[]) => void;
   onMelonLeaderboardUpdate: (entries: LeaderboardEntry[]) => void;
+  sendWsEvent?: (event: string, payload: Record<string, unknown>) => void;
+  subscribeWsEvent?: (handler: (event: string, payload: unknown) => void) => () => void;
+  wsConnected?: boolean;
+  selfSocketId?: string | null;
 }
 
 type StudioGameId = 'voxel-dash' | 'melon-slices' | 'diamond-snake';
@@ -296,6 +301,10 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   onGamesUpdated,
   onLeaderboardUpdate,
   onMelonLeaderboardUpdate,
+  sendWsEvent,
+  subscribeWsEvent,
+  wsConnected,
+  selfSocketId,
 }) => {
   const { studioUser, authFetch, recordMiniGameScore } = useAuth();
   const { faceCamOn, camLoading, toggleFaceCam, setInlineHostActive } = useFaceCam();
@@ -332,7 +341,7 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   });
 
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
-  const [hubView, setHubView] = useState<'zayro' | 'classic'>('zayro');
+  const [hubView, setHubView] = useState<'zayro' | 'codm' | 'classic'>('zayro');
   const [score, setScore] = useState(0);
   const [diamonds, setDiamonds] = useState(0);
   const [muted, setMuted] = useState(false);
@@ -849,7 +858,7 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Switcher: Games Made by Zayro (12) vs More Arcade & Web Games */}
+      {/* Top Switcher: Games Made by Zayro (12) vs CODM Reactor Ops 3D vs More Arcade & Web Games */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-800 pb-3">
         <button
           type="button"
@@ -862,6 +871,18 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
         >
           <Sparkles className="w-4 h-4" />
           <span>Games Made by Zayro (12)</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setHubView('codm')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold border transition-colors whitespace-nowrap ${
+            hubView === 'codm'
+              ? 'bg-amber-400 border-amber-300 text-slate-950'
+              : 'bg-slate-900 border-amber-500/40 text-amber-300 hover:border-amber-400'
+          }`}
+        >
+          <Crosshair className="w-4 h-4" />
+          <span>CODM Reactor Ops 3D (Multiplayer)</span>
         </button>
         <button
           type="button"
@@ -879,6 +900,13 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
 
       {hubView === 'zayro' ? (
         <ZayroGamesPortal />
+      ) : hubView === 'codm' ? (
+        <CodmArenaGame
+          sendWsEvent={sendWsEvent}
+          subscribeWsEvent={subscribeWsEvent}
+          wsConnected={wsConnected}
+          selfSocketId={selfSocketId}
+        />
       ) : (
       <>
       {/* Header */}

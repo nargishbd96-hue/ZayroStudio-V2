@@ -89,7 +89,7 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
           duration,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormError(data.error || 'Could not add video.');
         return;
@@ -125,7 +125,7 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
           videoViewsCount: Number(videoViewsCount),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setYtError(data.error || 'Could not submit YouTuber rank application.');
         return;

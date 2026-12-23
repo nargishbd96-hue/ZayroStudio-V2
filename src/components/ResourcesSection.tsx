@@ -222,7 +222,7 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
           codeSnippet: codeSnippet.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setFormError(data.error || 'Could not submit pack.');
         return;

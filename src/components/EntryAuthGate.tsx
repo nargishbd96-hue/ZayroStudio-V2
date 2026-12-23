@@ -16,12 +16,17 @@ export const EntryAuthGate: React.FC = () => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [backendOffline, setBackendOffline] = useState(false);
+  const [serverWaking, setServerWaking] = useState(false);
 
   useEffect(() => {
     let active = true;
     fetch('/api/auth/status')
       .then(async (res) => {
         const contentType = res.headers.get('content-type') || '';
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          if (active) setServerWaking(true);
+          return;
+        }
         if (!res.ok || !contentType.includes('application/json')) {
           if (active) setBackendOffline(true);
           return;
@@ -29,13 +34,14 @@ export const EntryAuthGate: React.FC = () => {
         const data = (await res.json()) as { zayroNeedsSetup?: boolean };
         if (active) {
           setBackendOffline(false);
+          setServerWaking(false);
           if (data.zayroNeedsSetup) {
             setZayroNeedsSetup(true);
           }
         }
       })
       .catch(() => {
-        if (active) setBackendOffline(true);
+        if (active) setServerWaking(true);
       });
     return () => {
       active = false;
@@ -170,6 +176,15 @@ export const EntryAuthGate: React.FC = () => {
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
+            {serverWaking && !backendOffline && (
+              <div className="p-3.5 rounded-lg bg-amber-950/40 border border-amber-700/60 text-xs text-amber-200 leading-relaxed flex items-start gap-2.5">
+                <AlertCircle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <span>
+                  The server is waking up (this can take a few seconds on free hosting). Try submitting again shortly.
+                </span>
+              </div>
+            )}
+
             {backendOffline && (
               <div className="p-3.5 rounded-lg bg-rose-950/50 border border-rose-700/60 text-xs text-rose-200 leading-relaxed flex items-start gap-2.5">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
@@ -189,14 +204,14 @@ export const EntryAuthGate: React.FC = () => {
             )}
 
             {tab === 'login' && (
-              <div className="p-3 rounded-lg bg-[#080d11] border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3">
-                <span>
+              <div className="p-3 rounded-lg bg-[#080d11] border border-slate-800 text-xs text-slate-300 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <span className="min-w-0">
                   Owner / Admin login uses Username <strong className="text-amber-300">ZayroBangladeshYT</strong>.
                 </span>
                 <button
                   type="button"
                   onClick={() => setUsername('ZayroBangladeshYT')}
-                  className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0"
+                  className="text-xs font-semibold text-amber-300 hover:text-amber-200 whitespace-nowrap shrink-0 self-start sm:self-center"
                 >
                   Use Owner Username
                 </button>
@@ -260,8 +275,8 @@ export const EntryAuthGate: React.FC = () => {
             </div>
 
             {tab === 'signup' && (
-              <div className="flex items-center justify-between gap-4 p-3 rounded-lg bg-[#080d11] border border-slate-800">
-                <div className="flex items-center gap-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 rounded-lg bg-[#080d11] border border-slate-800 overflow-hidden">
+                <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="w-10 h-10 rounded-lg overflow-hidden bg-slate-900 border border-slate-800 flex items-center justify-center shrink-0">
                     {avatarPreview ? (
                       <img src={avatarPreview} alt="Avatar preview" className="w-full h-full object-cover" />
@@ -269,12 +284,12 @@ export const EntryAuthGate: React.FC = () => {
                       <Camera className="w-4 h-4 text-slate-500" />
                     )}
                   </div>
-                  <div>
-                    <div className="text-xs font-medium text-slate-200">Profile Picture (optional)</div>
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-slate-200 leading-snug">Profile Picture (optional)</div>
                     <div className="text-[11px] text-slate-500">JPG, PNG, or WebP</div>
                   </div>
                 </div>
-                <label className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer whitespace-nowrap">
+                <label className="w-full sm:w-auto text-center px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 hover:bg-slate-700 cursor-pointer whitespace-nowrap shrink-0">
                   Choose Photo
                   <input type="file" accept="image/png,image/jpeg,image/webp" onChange={handleAvatarPick} className="sr-only" />
                 </label>

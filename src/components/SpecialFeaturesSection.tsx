@@ -69,7 +69,7 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
           note: applyNote.trim() || undefined,
         }),
       });
-      const data = await res.json();
+      const data = (await res.json().catch(() => ({}))) as { error?: string } & Partial<TextureGenApplication>;
       if (!res.ok) {
         setTexGenError(data.error || 'Could not submit Texture Generator rank request.');
         return;
@@ -160,6 +160,15 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
                   approves your gift, this entire Auto Texture Generator unlocks automatically.
                 </li>
               </ul>
+            </div>
+
+            <div className="p-4 rounded-xl bg-slate-950 border border-cyan-900/50 space-y-2">
+              <div className="text-xs font-semibold text-cyan-300">
+                Included Inside: Full 5-Step Plan Sheet &amp; Live 3D Preview
+              </div>
+              <p className="text-xs text-slate-400 leading-relaxed">
+                1. Load neutral grayscale bases or Bloxd Default2 · 2. Attach optional fallback .zip · 3. Freely recolor any block (including Unified Fruity Leaves &amp; Food Barrels) · 4. Inspect in live 3D · 5. Export ready-to-upload .zip with 387 verified official Bloxd filenames.
+              </p>
             </div>
 
             {myPendingTexApp && (

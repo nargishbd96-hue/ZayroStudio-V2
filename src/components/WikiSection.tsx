@@ -137,7 +137,7 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
         method: 'POST',
         body: JSON.stringify({ title, category, summary, content }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not save wiki article.');
         return;

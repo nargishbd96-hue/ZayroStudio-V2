@@ -302,11 +302,11 @@ function drawIsometricBlockCanvas(blockId: BlockPropId): HTMLCanvasElement {
     rightFace = d;
   } else if (blockId === 'crafting_table') {
     topFace = getFace('crafting_table_top.png');
-    leftFace = getFace('crafting_table_front.png');
+    leftFace = getFace('crafting_table_side.png');
     rightFace = getFace('crafting_table_side.png');
   } else if (blockId === 'furnace_lit') {
     topFace = getFace('furnace_top.png');
-    leftFace = getFace('furnace_front_on.png');
+    leftFace = getFace('furnace_front.png');
     rightFace = getFace('furnace_side.png');
   } else if (blockId === 'wooden_chest') {
     const chestTop = document.createElement('canvas');

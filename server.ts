@@ -36,10 +36,12 @@ import type {
   WikiCategory,
   YouTuberApplication,
 } from './src/types.ts';
+import { CodmRoomManager } from './server/codmManager.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const ROOT_DIR = __dirname;
+const ROOT_DIR =
+  path.basename(__dirname) === 'dist-server' ? path.resolve(__dirname, '..') : __dirname;
 const DATA_DIR = path.resolve(ROOT_DIR, '.data');
 const UPLOADS_DIR = path.resolve(DATA_DIR, 'uploads');
 const STORE_FILE = path.resolve(DATA_DIR, 'studio-store.json');
@@ -114,18 +116,50 @@ interface StudioStore {
 
 function hashPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  const derived = crypto
+    .scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 })
+    .toString('hex');
   return `${salt}:${derived}`;
 }
 
-function verifyPassword(password: string, storedHash: string): boolean {
-  if (!storedHash || !storedHash.includes(':')) return false;
-  const [salt, keyHex] = storedHash.split(':');
-  if (!salt || !keyHex) return false;
-  const derived = crypto.scryptSync(password, salt, 64);
-  const expected = Buffer.from(keyHex, 'hex');
-  if (derived.length !== expected.length) return false;
-  return crypto.timingSafeEqual(derived, expected);
+function hashPasswordAsync(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(
+      password,
+      salt,
+      64,
+      { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 },
+      (err, derived) => {
+        if (err) return reject(err);
+        resolve(`${salt}:${derived.toString('hex')}`);
+      }
+    );
+  });
+}
+
+function verifyPasswordAsync(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!storedHash || !storedHash.includes(':')) return resolve(false);
+    const [salt, keyHex] = storedHash.split(':');
+    if (!salt || !keyHex) return resolve(false);
+    crypto.scrypt(
+      password,
+      salt,
+      64,
+      { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 },
+      (err, derived) => {
+        if (err) return resolve(false);
+        try {
+          const expected = Buffer.from(keyHex, 'hex');
+          if (derived.length !== expected.length) return resolve(false);
+          resolve(crypto.timingSafeEqual(derived, expected));
+        } catch {
+          resolve(false);
+        }
+      }
+    );
+  });
 }
 
 function signToken(uid: string): string {
@@ -585,25 +619,45 @@ async function loadStoreFromRedisIfConfigured(): Promise<void> {
   }
 }
 
+let persistInFlight = false;
+let persistQueued = false;
+
+async function flushPersistAsync(): Promise<void> {
+  if (persistInFlight) {
+    persistQueued = true;
+    return;
+  }
+  persistInFlight = true;
+  try {
+    const payload = JSON.stringify(store);
+    const tmpFile = `${STORE_FILE}.tmp`;
+    await fs.promises.writeFile(tmpFile, payload, 'utf8');
+    await fs.promises.rename(tmpFile, STORE_FILE);
+    if (REDIS_URL && REDIS_TOKEN) {
+      void fetch(`${REDIS_URL}/set/${encodeURIComponent(REDIS_KEY)}`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${REDIS_TOKEN}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+      }).catch(() => {});
+    }
+  } catch (err) {
+    console.error('Failed to persist store:', err);
+  } finally {
+    persistInFlight = false;
+    if (persistQueued) {
+      persistQueued = false;
+      schedulePersist();
+    }
+  }
+}
+
 function schedulePersist(): void {
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
-    try {
-      const payload = JSON.stringify(store);
-      fs.writeFileSync(STORE_FILE, payload, 'utf8');
-      if (REDIS_URL && REDIS_TOKEN) {
-        void fetch(`${REDIS_URL}/set/${encodeURIComponent(REDIS_KEY)}`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${REDIS_TOKEN}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify(payload),
-        }).catch(() => {});
-      }
-    } catch (err) {
-      console.error('Failed to persist store:', err);
-    }
+    void flushPersistAsync();
   }, 400);
 }
 
@@ -977,6 +1031,10 @@ interface ServerLiveStream {
 const wsClients = new Map<string, WsClientMeta>();
 const meetingRoomsState = new Map<string, Map<string, MeetingParticipant>>();
 const liveStreamsMap = new Map<string, ServerLiveStream>();
+const codmManager = new CodmRoomManager(
+  (ws, event, payload) => sendWs(ws, event, payload),
+  (sid) => wsClients.get(sid)?.ws
+);
 
 function toPublicLiveStream(stream: ServerLiveStream): LiveStreamItem {
   return {
@@ -1555,9 +1613,10 @@ async function startServer(): Promise<void> {
     try {
       const fetchLookWithRetry = async () => {
         let lastErr: unknown;
+        let lastResp: globalThis.Response | null = null;
         for (let attempt = 0; attempt < 2; attempt++) {
           const ctrl = new AbortController();
-          const timer = setTimeout(() => ctrl.abort(), 7500);
+          const timer = setTimeout(() => ctrl.abort(), 9000);
           try {
             const resp = await fetch(
               `https://bloxdhub.com/api/bloxd-pfp/look?player=${encodeURIComponent(playerName)}`,
@@ -1571,17 +1630,24 @@ async function startServer(): Promise<void> {
               }
             );
             clearTimeout(timer);
-            return resp;
+            lastResp = resp;
+            if (resp.ok || (resp.status >= 400 && resp.status < 500 && resp.status !== 429)) {
+              return resp;
+            }
           } catch (err) {
             clearTimeout(timer);
             lastErr = err;
           }
+          if (attempt === 0) {
+            await new Promise((r) => setTimeout(r, 350));
+          }
         }
+        if (lastResp) return lastResp;
         throw lastErr;
       };
 
       const profileCtrl = new AbortController();
-      const profileTimer = setTimeout(() => profileCtrl.abort(), 2800);
+      const profileTimer = setTimeout(() => profileCtrl.abort(), 3200);
 
       const [lookResp, profileResp] = await Promise.all([
         fetchLookWithRetry(),
@@ -1607,6 +1673,12 @@ async function startServer(): Promise<void> {
       };
 
       if (!lookResp.ok || !lookJson?.data?.name || !lookJson?.data?.cosmetics) {
+        if (lookResp.status >= 500 || lookResp.status === 429) {
+          res.status(502).json({
+            error: `Bloxd skin lookup service is temporarily busy. Please click Retry in a moment.`,
+          });
+          return;
+        }
         res.status(404).json({
           error:
             lookJson?.message ||
@@ -1951,142 +2023,170 @@ async function startServer(): Promise<void> {
     res.json({ token: auth.token, user: toPublicUser(auth.user) });
   });
 
-  app.post('/api/auth/claim-zayro', (req, res) => {
-    const owner = store.users.find((u) => u.username.toLowerCase() === 'zayrobangladeshyt');
-    if (!owner) {
-      res.status(404).json({ error: 'Owner account not initialized.' });
-      return;
-    }
-    if (owner.passwordHash) {
-      res.status(409).json({ error: 'Owner password is already configured. Please sign in.' });
-      return;
-    }
-    const name = String(req.body?.name || 'ZayroYT').trim().slice(0, 40);
-    const password = String(req.body?.password || '');
-    if (name.length < 2) {
-      res.status(400).json({ error: 'Display name must be at least 2 characters.' });
-      return;
-    }
-    if (password.length < 6 || password.length > 72) {
-      res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
-      return;
-    }
+  app.post('/api/auth/claim-zayro', async (req, res) => {
+    try {
+      const owner = store.users.find((u) => u.username.toLowerCase() === 'zayrobangladeshyt');
+      if (!owner) {
+        res.status(404).json({ error: 'Owner account not initialized.' });
+        return;
+      }
+      if (owner.passwordHash) {
+        res.status(409).json({ error: 'Owner password is already configured. Please sign in.' });
+        return;
+      }
+      const name = String(req.body?.name || 'ZayroYT').trim().slice(0, 40);
+      const password = String(req.body?.password || '');
+      if (name.length < 2) {
+        res.status(400).json({ error: 'Display name must be at least 2 characters.' });
+        return;
+      }
+      if (password.length < 6 || password.length > 72) {
+        res.status(400).json({ error: 'Password must be between 6 and 72 characters.' });
+        return;
+      }
 
-    owner.name = name;
-    owner.passwordHash = hashPassword(password);
-    schedulePersist();
-
-    const token = signToken(owner.id);
-    setSessionCookie(req, res, token);
-    res.json({ token, user: toPublicUser(owner) });
-  });
-
-  app.post('/api/auth/register', (req, res) => {
-    const name = String(req.body?.name || '').trim();
-    const username = String(req.body?.username || '').trim();
-    const password = String(req.body?.password || '');
-    const avatarBase64 =
-      typeof req.body?.avatarBase64 === 'string' ? req.body.avatarBase64.trim() : '';
-
-    if (name.length < 2 || name.length > 40) {
-      res.status(400).json({ error: 'Display Name must be 2 to 40 characters.' });
-      return;
-    }
-    if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) {
-      res
-        .status(400)
-        .json({ error: 'Username must be 3-24 characters (letters, numbers, _, ., -).' });
-      return;
-    }
-    if (username.toLowerCase() === 'zayrobangladeshyt') {
-      res.status(403).json({ error: 'Username ZayroBangladeshYT is reserved for the studio owner.' });
-      return;
-    }
-    if (password.length < 6 || password.length > 72) {
-      res.status(400).json({ error: 'Password must be 6 to 72 characters.' });
-      return;
-    }
-    if (store.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
-      res.status(409).json({ error: 'That username is already taken.' });
-      return;
-    }
-    if (store.users.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
-      res.status(409).json({ error: 'That Display Name is already taken.' });
-      return;
-    }
-    if (avatarBase64 && !isSafeImageRef(avatarBase64)) {
-      res.status(400).json({ error: 'Invalid profile picture format.' });
-      return;
-    }
-
-    const newUser: StoredUser = {
-      id: `user-${crypto.randomUUID()}`,
-      name,
-      username,
-      bio: 'Bloxd.io player at Zayro Studio',
-      avatarUrl: avatarBase64 || '/assets/aistudio/zayro_creator_avatar_1795684117884_dcae0a0b.jpg',
-      isOwner: false,
-      rankIds: [],
-      xp: 50,
-      trophies: ['First Login'],
-      downloadsCount: 0,
-      messagesSentCount: 0,
-      bestMiniGameScore: 0,
-      bestMelonScore: 0,
-      savedVideoIds: [],
-      downloadedPackIds: [],
-      followerIds: [],
-      followingIds: [],
-      socialLinks: {},
-      joinDate: new Date().toISOString(),
-      passwordHash: hashPassword(password),
-    };
-
-    store.users.push(newUser);
-    schedulePersist();
-
-    const pub = toPublicUser(newUser);
-    broadcastAll('member:joined', pub);
-    const token = signToken(newUser.id);
-    setSessionCookie(req, res, token);
-    res.status(201).json({ token, user: pub });
-  });
-
-  app.post('/api/auth/login', (req, res) => {
-    const username = String(req.body?.username || '').trim();
-    const password = String(req.body?.password || '');
-    const optionalName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-
-    const user = store.users.find((u) => u.username.toLowerCase() === username.toLowerCase());
-    if (!user) {
-      res.status(401).json({ error: 'Invalid username or password.' });
-      return;
-    }
-    if (!user.passwordHash) {
-      res.status(400).json({
-        error: 'Owner password is not set yet. Open the Zayro Setup tab to set your password.',
-      });
-      return;
-    }
-    if (!verifyPassword(password, user.passwordHash)) {
-      res.status(401).json({ error: 'Invalid username or password.' });
-      return;
-    }
-
-    if (
-      optionalName.length >= 2 &&
-      optionalName.length <= 40 &&
-      !store.users.some(
-        (u) => u.id !== user.id && u.name.toLowerCase() === optionalName.toLowerCase()
-      )
-    ) {
-      user.name = optionalName;
+      owner.name = name;
+      owner.passwordHash = await hashPasswordAsync(password);
       schedulePersist();
-    }
 
-    const token = signToken(user.id);
-    setSessionCookie(req, res, token);
-    res.json({ token, user: toPublicUser(user) });
+      const token = signToken(owner.id);
+      setSessionCookie(req, res, token);
+      res.json({ token, user: toPublicUser(owner) });
+    } catch (err) {
+      console.error('claim-zayro error:', err);
+      res.status(500).json({ error: 'Could not configure owner account right now. Please retry.' });
+    }
+  });
+
+  app.post('/api/auth/register', async (req, res) => {
+    try {
+      const name = String(req.body?.name || '').trim();
+      const username = String(req.body?.username || '').trim();
+      const password = String(req.body?.password || '');
+      const avatarBase64 =
+        typeof req.body?.avatarBase64 === 'string' ? req.body.avatarBase64.trim() : '';
+
+      if (name.length < 2 || name.length > 40) {
+        res.status(400).json({ error: 'Display Name must be 2 to 40 characters.' });
+        return;
+      }
+      if (!/^[a-zA-Z0-9_.-]{3,24}$/.test(username)) {
+        res
+          .status(400)
+          .json({ error: 'Username must be 3-24 characters (letters, numbers, _, ., -).' });
+        return;
+      }
+      if (username.toLowerCase() === 'zayrobangladeshyt') {
+        res.status(403).json({ error: 'Username ZayroBangladeshYT is reserved for the studio owner.' });
+        return;
+      }
+      if (password.length < 6 || password.length > 72) {
+        res.status(400).json({ error: 'Password must be 6 to 72 characters.' });
+        return;
+      }
+      if (store.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+        res.status(409).json({ error: 'That username is already taken.' });
+        return;
+      }
+      if (store.users.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
+        res.status(409).json({ error: 'That Display Name is already taken.' });
+        return;
+      }
+      if (avatarBase64 && !isSafeImageRef(avatarBase64)) {
+        res.status(400).json({ error: 'Invalid profile picture format.' });
+        return;
+      }
+
+      const passwordHash = await hashPasswordAsync(password);
+
+      // Re-check uniqueness after async hash to avoid race duplicates
+      if (store.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+        res.status(409).json({ error: 'That username is already taken.' });
+        return;
+      }
+      if (store.users.some((u) => u.name.toLowerCase() === name.toLowerCase())) {
+        res.status(409).json({ error: 'That Display Name is already taken.' });
+        return;
+      }
+
+      const newUser: StoredUser = {
+        id: `user-${crypto.randomUUID()}`,
+        name,
+        username,
+        bio: 'Bloxd.io player at Zayro Studio',
+        avatarUrl: avatarBase64 || '/assets/aistudio/zayro_creator_avatar_1795684117884_dcae0a0b.jpg',
+        isOwner: false,
+        rankIds: [],
+        xp: 50,
+        trophies: ['First Login'],
+        downloadsCount: 0,
+        messagesSentCount: 0,
+        bestMiniGameScore: 0,
+        bestMelonScore: 0,
+        savedVideoIds: [],
+        downloadedPackIds: [],
+        followerIds: [],
+        followingIds: [],
+        socialLinks: {},
+        joinDate: new Date().toISOString(),
+        passwordHash,
+      };
+
+      store.users.push(newUser);
+      schedulePersist();
+
+      const pub = toPublicUser(newUser);
+      broadcastAll('member:joined', pub);
+      const token = signToken(newUser.id);
+      setSessionCookie(req, res, token);
+      res.status(201).json({ token, user: pub });
+    } catch (err) {
+      console.error('register error:', err);
+      res.status(500).json({ error: 'Could not create account right now. Please try again.' });
+    }
+  });
+
+  app.post('/api/auth/login', async (req, res) => {
+    try {
+      const username = String(req.body?.username || '').trim();
+      const password = String(req.body?.password || '');
+      const optionalName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+
+      const user = store.users.find((u) => u.username.toLowerCase() === username.toLowerCase());
+      if (!user) {
+        res.status(401).json({ error: 'Invalid username or password.' });
+        return;
+      }
+      if (!user.passwordHash) {
+        res.status(400).json({
+          error: 'Owner password is not set yet. Open the Zayro Setup tab to set your password.',
+        });
+        return;
+      }
+      const valid = await verifyPasswordAsync(password, user.passwordHash);
+      if (!valid) {
+        res.status(401).json({ error: 'Invalid username or password.' });
+        return;
+      }
+
+      if (
+        optionalName.length >= 2 &&
+        optionalName.length <= 40 &&
+        !store.users.some(
+          (u) => u.id !== user.id && u.name.toLowerCase() === optionalName.toLowerCase()
+        )
+      ) {
+        user.name = optionalName;
+        schedulePersist();
+      }
+
+      const token = signToken(user.id);
+      setSessionCookie(req, res, token);
+      res.json({ token, user: toPublicUser(user) });
+    } catch (err) {
+      console.error('login error:', err);
+      res.status(500).json({ error: 'Could not sign in right now. Please try again.' });
+    }
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -5282,6 +5382,21 @@ async function startServer(): Promise<void> {
     });
   }
 
+  // Global Express error handler so malformed JSON or unexpected errors never crash the server into a 502
+  app.use((err: Error & { status?: number; type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (res.headersSent) return;
+    if (err?.type === 'entity.too.large') {
+      res.status(413).json({ error: 'Upload payload is too large (max 4 MB JSON).' });
+      return;
+    }
+    if (err?.type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    console.error('Unhandled API error:', err);
+    res.status(err?.status || 500).json({ error: 'Server error occurred. Please retry.' });
+  });
+
   const server = http.createServer(app);
   const wss = new WebSocketServer({ server, path: '/ws' });
 
@@ -5484,6 +5599,45 @@ async function startServer(): Promise<void> {
             ...payload,
             fromSocketId: socketId,
           });
+        } else if (event === 'codm:list_rooms') {
+          codmManager.listRooms(ws);
+        } else if (event === 'codm:create_room') {
+          codmManager.createRoom(
+            {
+              socketId,
+              userId: user.id,
+              username: user.username,
+              name: user.name,
+              avatarUrl: user.avatarUrl,
+              ws,
+            },
+            payload.name,
+            payload.scoreLimit
+          );
+        } else if (event === 'codm:join_room') {
+          codmManager.joinRoom(
+            {
+              socketId,
+              userId: user.id,
+              username: user.username,
+              name: user.name,
+              avatarUrl: user.avatarUrl,
+              ws,
+            },
+            payload.roomId
+          );
+        } else if (event === 'codm:leave_room') {
+          codmManager.leaveRoom(socketId);
+        } else if (event === 'codm:start_vote') {
+          codmManager.startVote(socketId);
+        } else if (event === 'codm:cast_vote') {
+          codmManager.castVote(socketId, payload.vote);
+        } else if (event === 'codm:state') {
+          codmManager.updatePlayerState(socketId, payload);
+        } else if (event === 'codm:fire') {
+          codmManager.handleFire(socketId, payload);
+        } else if (event === 'codm:stim') {
+          codmManager.useStim(socketId);
         }
       } catch {
         // ignore malformed ws message
@@ -5491,6 +5645,7 @@ async function startServer(): Promise<void> {
     });
 
     ws.on('close', () => {
+      codmManager.leaveRoom(socketId);
       removeFromMeetingRoom();
       leaveWatchingLiveStream();
       if (meta.broadcastStreamId) {
@@ -5504,9 +5659,21 @@ async function startServer(): Promise<void> {
     });
   });
 
+  // Render reverse proxy expects keepAliveTimeout > 60s to prevent intermittent 502 Bad Gateway errors
+  server.keepAliveTimeout = 120_000;
+  server.headersTimeout = 125_000;
+
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`Zayro Studio running on http://0.0.0.0:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('Unhandled promise rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('Uncaught exception:', err);
+});
 
 void startServer();

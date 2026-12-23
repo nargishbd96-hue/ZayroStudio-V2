@@ -52,22 +52,22 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
   {
     id: 'grass',
     label: 'Grass Block',
-    right: 'grass_side.png',
-    left: 'grass_side.png',
+    right: 'grass_block_side.png',
+    left: 'grass_block_side.png',
     top: 'grass_top.png',
     bottom: 'dirt.png',
-    front: 'grass_side.png',
-    back: 'grass_side.png',
+    front: 'grass_block_side.png',
+    back: 'grass_block_side.png',
   },
   {
     id: 'pine_grass',
     label: 'Pine Grass',
-    right: 'pine_grass_side.png',
-    left: 'pine_grass_side.png',
+    right: 'pine_grass_block_side.png',
+    left: 'pine_grass_block_side.png',
     top: 'pine_grass.png',
     bottom: 'dirt.png',
-    front: 'pine_grass_side.png',
-    back: 'pine_grass_side.png',
+    front: 'pine_grass_block_side.png',
+    back: 'pine_grass_block_side.png',
   },
   {
     id: 'crafting_table',
@@ -75,8 +75,8 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
     right: 'crafting_table_side.png',
     left: 'crafting_table_side.png',
     top: 'crafting_table_top.png',
-    bottom: 'crafting_table_bottom.png',
-    front: 'crafting_table_front.png',
+    bottom: 'planks_maple.png',
+    front: 'crafting_table_side.png',
     back: 'crafting_table_side.png',
   },
   {
@@ -85,7 +85,7 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
     right: 'furnace_side.png',
     left: 'furnace_side.png',
     top: 'furnace_top.png',
-    bottom: 'furnace_bottom.png',
+    bottom: 'furnace_top.png',
     front: 'furnace_front.png',
     back: 'furnace_side.png',
   },
@@ -95,7 +95,7 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
     right: 'chest_side.png',
     left: 'chest_side.png',
     top: 'chest_top.png',
-    bottom: 'chest_bottom.png',
+    bottom: 'chest_top.png',
     front: 'chest_front.png',
     back: 'chest_back.png',
   },
@@ -114,8 +114,8 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
     label: 'Maple Log',
     right: 'log_maple.png',
     left: 'log_maple.png',
-    top: 'log_maple_top.png',
-    bottom: 'log_maple_top.png',
+    top: 'log_maple.png',
+    bottom: 'log_maple.png',
     front: 'log_maple.png',
     back: 'log_maple.png',
   },
@@ -205,14 +205,13 @@ export const PREVIEW_BLOCK_SPECS: BlockFaceSpec[] = [
 
 // Fallback alias keys when user loads external .zip packs with alternative filenames
 const TEXTURE_ALIAS_FALLBACKS: Record<string, string[]> = {
-  'grass_top.png': ['grass.png', 'grass_block_top.png'],
+  'grass_top.png': ['grass.png', 'grass_block.png'],
+  'grass_block_side.png': ['grass_side.png'],
   'grass_side.png': ['grass_block_side.png'],
-  'pine_grass.png': ['pine_grass_top.png', 'spruce_grass_top.png', 'grass_top.png'],
-  'furnace_front_on.png': ['furnace_front_lit.png', 'furnace_lit.png', 'furnace_on.png'],
-  'furnace_bottom.png': ['furnace_top.png', 'stone.png'],
-  'crafting_table_bottom.png': ['planks_maple.png', 'oak_planks.png', 'planks.png'],
+  'pine_grass_block_side.png': ['pine_grass_side.png', 'grass_block_side.png'],
+  'pine_grass.png': ['pine_grass_block.png', 'grass_top.png'],
+  'furnace_front_on.png': ['furnace_front.png'],
   'log_maple.png': ['log_oak.png', 'oak_log.png', 'log.png'],
-  'log_maple_top.png': ['log_oak_top.png', 'oak_log_top.png', 'log_top.png', 'log_maple.png'],
   'planks_maple.png': ['oak_planks.png', 'planks_oak.png', 'planks.png'],
   'leaves_maple.png': ['leaves_oak.png', 'oak_leaves.png', 'leaves.png'],
   'stonebrick.png': ['stone_bricks.png', 'stone_brick.png'],
@@ -292,21 +291,21 @@ function buildFallbackReferenceTextures(): Record<string, string> {
   map['planks_pine.png'] = vibrantTintToDataUrl(demo.baseImages.planks, '#8c603e');
   map['planks_cherry.png'] = vibrantTintToDataUrl(demo.baseImages.planks, '#ff7081');
   map['log_maple.png'] = toUrl(demo.baseImages.logs);
-  map['log_maple_top.png'] = toUrl(demo.baseImages.log_tops);
   map['leaves_maple.png'] = vibrantTintToDataUrl(demo.baseImages.leaves, '#16a34a');
   map['glass.png'] = toUrl(demo.baseImages.glass);
   map['stone.png'] = toUrl(demo.baseImages.stone);
   map['stonebrick.png'] = toUrl(demo.baseImages.stonebrick);
-  map['diamond_ore.png'] = vibrantTintToDataUrl(demo.baseImages.ores, '#06b6d4', false, 'ore-veins');
+  map['diamond_ore.png'] = vibrantTintToDataUrl(demo.baseImages.ores, '#06b6d4', false, 'ore-veins', false, false);
   map['diamond_block.png'] = vibrantTintToDataUrl(demo.baseImages.mineral_blocks, '#06b6d4');
   map['grass_top.png'] = vibrantTintToDataUrl(demo.baseImages.grass, '#22c55e');
-  map['grass_side.png'] = vibrantTintToDataUrl(demo.baseImages.grass_side, '#22c55e', false, 'grass-side');
+  map['grass_block_side.png'] = vibrantTintToDataUrl(demo.baseImages.grass_side, '#22c55e', false, 'grass-side', false, false);
+  map['grass_side.png'] = map['grass_block_side.png'];
   map['pine_grass.png'] = vibrantTintToDataUrl(demo.baseImages.grass, '#15803d');
-  map['pine_grass_side.png'] = vibrantTintToDataUrl(demo.baseImages.grass_side, '#15803d', false, 'grass-side');
+  map['pine_grass_block_side.png'] = vibrantTintToDataUrl(demo.baseImages.grass_side, '#15803d', false, 'grass-side', false, false);
   map['sand.png'] = vibrantTintToDataUrl(demo.baseImages.sand, '#e2b86e');
 
   map['apple_block_side.png'] = toUrl(demo.barrelImages.side);
-  map['apple_block_top.png'] = vibrantTintToDataUrl(demo.barrelImages.top, '#ef4444', false, 'barrel-top');
+  map['apple_block_top.png'] = vibrantTintToDataUrl(demo.barrelImages.top, '#ef4444', false, 'barrel-top', false, false);
   map['apple_block_bottom.png'] = toUrl(demo.barrelImages.bottom);
 
   Object.entries(demo.standaloneImages).forEach(([file, canvas]) => {
@@ -448,6 +447,15 @@ export const Bloxd3DPackPreview: React.FC<Bloxd3DPackPreviewProps> = ({
   }, [textureMap]);
 
   const customTextureCount = Object.keys(customLowerMap).length;
+  const textureSignature = useMemo(() => {
+    const keys = Object.keys(customLowerMap).sort();
+    return keys
+      .map((k) => {
+        const val = customLowerMap[k];
+        return `${k}:${val.length}:${val.slice(-16)}`;
+      })
+      .join('|');
+  }, [customLowerMap]);
 
   const viewModeRef = useRef(viewMode);
   const selectedBlockRef = useRef(selectedBlock);
@@ -663,8 +671,7 @@ export const Bloxd3DPackPreview: React.FC<Bloxd3DPackPreviewProps> = ({
     };
 
     const resolveBlockFaces = (spec: BlockFaceSpec) => {
-      const frontFile =
-        spec.id === 'furnace' && furnaceLitRef.current ? 'furnace_front_on.png' : spec.front;
+      const frontFile = spec.front;
       const ordered = [spec.right, spec.left, spec.top, spec.bottom, frontFile, spec.back];
       return ordered.map((file, idx) =>
         makeFaceMat(file, {
@@ -1060,7 +1067,7 @@ export const Bloxd3DPackPreview: React.FC<Bloxd3DPackPreviewProps> = ({
   useEffect(() => {
     runtimeRef.current?.rebuildSceneContents();
     runtimeRef.current?.requestRender();
-  }, [customLowerMap, viewMode, selectedBlock, furnaceLit]);
+  }, [textureSignature, viewMode, selectedBlock, furnaceLit]);
 
   useEffect(() => {
     runtimeRef.current?.resetCamera();
@@ -1079,8 +1086,7 @@ export const Bloxd3DPackPreview: React.FC<Bloxd3DPackPreviewProps> = ({
     PREVIEW_BLOCK_SPECS.find((b) => b.id === selectedBlock) ?? PREVIEW_BLOCK_SPECS[0];
 
   const facePreviewList = useMemo(() => {
-    const frontFile =
-      activeSpec.id === 'furnace' && furnaceLit ? 'furnace_front_on.png' : activeSpec.front;
+    const frontFile = activeSpec.front;
     return [
       { label: 'Top', file: activeSpec.top },
       { label: 'Front', file: frontFile },

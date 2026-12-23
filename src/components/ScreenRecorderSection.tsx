@@ -198,7 +198,7 @@ export const ScreenRecorderSection: React.FC<ScreenRecorderSectionProps> = ({
           videoUploadToken: uploadToken,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setUploadError(data.error || 'Could not publish clip to Posts.');
         return;

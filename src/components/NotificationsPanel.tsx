@@ -82,7 +82,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
         }),
       });
       if (res.ok) {
-        const updated = await res.json();
+        const updated = await res.json().catch(() => ({}));
         onDecisionDone(
           notif.targetKind,
           updated as

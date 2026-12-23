@@ -21,4 +21,4 @@ ENV NODE_OPTIONS="--max-old-space-size=384"
 
 EXPOSE 7860
 
-CMD ["sh", "-c", "./node_modules/.bin/tsx server.ts"]
+CMD ["node", "--max-old-space-size=384", "dist-server/server.mjs"]

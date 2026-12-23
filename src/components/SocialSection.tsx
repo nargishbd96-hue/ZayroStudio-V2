@@ -714,7 +714,7 @@ export const SocialSection: React.FC<SocialSectionProps> = ({
           isOfficial: draftOfficial,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not save bookmark.');
         return;
@@ -737,7 +737,7 @@ export const SocialSection: React.FC<SocialSectionProps> = ({
       const res = await authFetch(`/api/social-items/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not remove bookmark.');
         return;

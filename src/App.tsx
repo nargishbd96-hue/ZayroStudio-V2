@@ -179,22 +179,24 @@ const HeaderLiveButton: React.FC<{
           type="button"
           onClick={() => void endBroadcast()}
           disabled={endingLive}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors whitespace-nowrap shrink-0"
           aria-label="End Live stream"
+          title="End Live stream"
         >
-          <Square className="w-3.5 h-3.5 fill-current" />
-          <span className="hidden sm:inline">{endingLive ? 'Ending...' : 'End Live'}</span>
+          <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+          <span className="hidden xl:inline">{endingLive ? 'Ending...' : 'End Live'}</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={openStartModal}
           disabled={startingLive}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#0d161c]/90 border border-slate-800 hover:border-rose-500/50 text-slate-200 transition-colors whitespace-nowrap shrink-0"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0d161c]/90 border border-slate-800 hover:border-rose-500/50 text-slate-200 transition-colors whitespace-nowrap shrink-0"
           aria-label="Start Live stream"
+          title="Start Live stream"
         >
-          <Radio className="w-4 h-4 text-rose-400" />
-          <span className="hidden sm:inline">{startingLive ? 'Starting...' : 'Live Start'}</span>
+          <Radio className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+          <span className="hidden xl:inline">{startingLive ? 'Starting...' : 'Live'}</span>
         </button>
       )}
 
@@ -210,7 +212,7 @@ const HeaderLiveButton: React.FC<{
               openChatPopup(targetStreamId);
             }
           }}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
             chatPopupOpen
               ? 'bg-cyan-500/20 border border-cyan-500/55 text-cyan-300'
               : 'bg-[#0d161c]/90 border border-slate-800 hover:border-cyan-500/40 text-slate-200'
@@ -218,8 +220,8 @@ const HeaderLiveButton: React.FC<{
           aria-label={chatPopupOpen ? 'Close Live Chat Pop-up' : 'Open Live Chat Pop-up'}
           title={chatPopupOpen ? 'Close Live Chat Pop-up' : 'Open Live Chat Pop-up'}
         >
-          <MessageSquare className="w-4 h-4 text-cyan-400" />
-          <span className="hidden md:inline">{chatPopupOpen ? 'Live Chat On' : 'Live Chat'}</span>
+          <MessageSquare className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+          <span className="hidden 2xl:inline">{chatPopupOpen ? 'Chat On' : 'Live Chat'}</span>
         </button>
       )}
     </>
@@ -259,15 +261,16 @@ const HeaderRecordButton: React.FC<{ onOpenRecorderTab: () => void }> = ({
           stopRecording();
           onOpenRecorderTab();
         }}
-        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition-colors whitespace-nowrap shrink-0"
         aria-label="Stop screen recording"
+        title="Stop screen recording"
       >
         <span
           className={`w-2 h-2 rounded-full ${
             status === 'recording' ? 'bg-white animate-pulse' : 'bg-amber-300'
           }`}
         />
-        <Square className="w-3.5 h-3.5 fill-current" />
+        <Square className="w-3.5 h-3.5 fill-current shrink-0" />
         <span className="hidden sm:inline font-mono tabular-nums">
           {status === 'paused' ? 'Paused' : 'REC'} {formatDuration(elapsedSec)}
         </span>
@@ -290,11 +293,12 @@ const HeaderRecordButton: React.FC<{ onOpenRecorderTab: () => void }> = ({
       type="button"
       onClick={() => void handleClick()}
       disabled={starting}
-      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-slate-200 transition-colors whitespace-nowrap shrink-0"
+      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-slate-200 transition-colors whitespace-nowrap shrink-0"
       aria-label="Start screen recording"
+      title="Start screen recording"
     >
-      <Clapperboard className="w-4 h-4 text-emerald-400" />
-      <span className="hidden sm:inline">{starting ? 'Starting...' : 'Screen Record'}</span>
+      <Clapperboard className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+      <span className="hidden xl:inline">{starting ? 'Starting...' : 'Record'}</span>
     </button>
   );
 };
@@ -306,7 +310,7 @@ const HeaderMusicButton: React.FC = () => {
     <button
       type="button"
       onClick={openModal}
-      className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
         isPlaying && !isPaused
           ? 'bg-emerald-500/20 border border-emerald-500/55 text-emerald-300'
           : isPlaying && isPaused
@@ -318,9 +322,9 @@ const HeaderMusicButton: React.FC = () => {
       title="Background Music"
       aria-label="Open Background Music player"
     >
-      <Music className={`w-4 h-4 ${isPlaying && isPaused ? 'text-amber-300' : 'text-emerald-400'}`} />
-      <span className="hidden md:inline">
-        {isPlaying ? (isPaused ? 'Music Paused' : 'Music On') : 'BG Music'}
+      <Music className={`w-3.5 h-3.5 shrink-0 ${isPlaying && isPaused ? 'text-amber-300' : 'text-emerald-400'}`} />
+      <span className="hidden xl:inline">
+        {isPlaying ? (isPaused ? 'Paused' : 'Playing') : 'Music'}
       </span>
     </button>
   );
@@ -368,16 +372,16 @@ const HeaderBackgroundPicker: React.FC = () => {
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
+        className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
         title={`Biome Background: ${currentBg.label}`}
         aria-label="Choose Minecraft background"
       >
-        <ImageIcon className="w-4 h-4 text-emerald-400" />
-        <span className="hidden md:inline">{currentBg.label}</span>
+        <ImageIcon className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+        <span className="hidden 2xl:inline max-w-[100px] truncate">{currentBg.label}</span>
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 w-72 sm:w-80 bg-[#0b1217]/95 backdrop-blur-md border-2 border-slate-700/80 rounded-xl shadow-2xl p-3.5 z-50 space-y-3">
+        <div className="fixed top-16 right-4 w-72 sm:w-80 max-h-[80vh] overflow-y-auto bg-[#0b1217]/95 backdrop-blur-md border border-slate-700/90 rounded-xl shadow-2xl p-3.5 z-[80] space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
               <div className="text-xs font-bold text-slate-100">Minecraft World Biomes</div>
@@ -1100,7 +1104,7 @@ const StudioShell: React.FC = () => {
       items: [
         {
           id: 'bloxd-survival',
-          label: 'Bloxd.io Survival (3D)',
+          label: 'Bloxd Survival 3D',
           subtitle: 'Built-in Shaders, Mixed Biomes & Weather',
           icon: Mountain,
         },
@@ -1113,7 +1117,7 @@ const StudioShell: React.FC = () => {
         {
           id: 'games',
           label: 'Games Hub',
-          subtitle: 'Voxel Dash, Melon Slices & Arcade games',
+          subtitle: '12+ games made by Zayro',
           icon: Gamepad2,
         },
       ],
@@ -1126,8 +1130,8 @@ const StudioShell: React.FC = () => {
       items: [
         {
           id: 'strategy-board',
-          label: 'BedWars & SkyWars Maps',
-          subtitle: 'Draw rush routes, bridge plans & bed defence',
+          label: 'Strategy Maps',
+          subtitle: 'Draw BedWars & SkyWars rush routes & plans',
           icon: MapIcon,
         },
       ],
@@ -1146,8 +1150,8 @@ const StudioShell: React.FC = () => {
         },
         {
           id: 'texture-maker',
-          label: 'Texture Maker & 16/32/64 Converter',
-          subtitle: 'Pixel painter + bulk Nearest-Neighbor converter',
+          label: 'Texture Maker',
+          subtitle: 'Pixel painter + bulk 16/32/64 converter',
           icon: Palette,
         },
         {
@@ -1257,8 +1261,8 @@ const StudioShell: React.FC = () => {
       items: [
         {
           id: 'auto-texture-gen',
-          label: 'Auto Texture Generator',
-          subtitle: 'VIP automated texture pack generator',
+          label: 'Auto Texture Gen',
+          subtitle: 'VIP automated texture pack generator & guide',
           icon: canAccessTextureGenerator(studioUser, ranks) ? Layers : Lock,
           locked: !canAccessTextureGenerator(studioUser, ranks),
         },
@@ -1464,39 +1468,40 @@ const StudioShell: React.FC = () => {
         }`}
       >
       {/* Desktop Sidebar (Categorized Accordions + Top Sucipotro Button) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-56 shrink-0 bg-[#080e12]/90 backdrop-blur-md border-r border-emerald-950/70 z-30">
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 bg-[#080e12]/90 backdrop-blur-md border-r border-emerald-950/70 z-30 overflow-x-hidden">
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-emerald-950/70 shrink-0">
           <SafeImage
             src="/assets/aistudio/zayro_main_avatar_e15aed66.png"
             alt="Zayro Studio"
             className="w-7 h-7 rounded-md object-cover border border-emerald-500/50 shrink-0"
           />
-          <span className="font-display text-sm font-bold tracking-tight text-emerald-300 whitespace-nowrap">
+          <span className="font-display text-sm font-bold tracking-tight text-emerald-300 whitespace-nowrap truncate">
             Zayro Studio
           </span>
         </div>
 
-        <nav className="flex-1 px-2.5 py-3 space-y-1.5 overflow-y-auto">
+        <nav className="flex-1 px-2.5 py-3 space-y-1.5 overflow-y-auto overflow-x-hidden">
           <button
             type="button"
             onClick={() => setPortalMode('select')}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap bg-[#0d161c]/85 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/15"
+            className="w-full min-w-0 flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors bg-[#0d161c]/85 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/15"
+            title={`Switch Hub (${portalLabelMap[portalMode]})`}
           >
             <LayoutGrid className="w-4 h-4 shrink-0" />
-            <span>Switch Hub ({portalLabelMap[portalMode]})</span>
+            <span className="min-w-0 flex-1 truncate text-left">Hubs · {portalLabelMap[portalMode]}</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveTab('hub')}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors whitespace-nowrap ${
+            className={`w-full min-w-0 flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-bold transition-colors ${
               activeTab === 'hub'
                 ? 'bg-emerald-500 text-slate-950'
                 : 'bg-[#0d161c]/85 text-emerald-300 border border-emerald-500/35 hover:bg-emerald-500/15'
             }`}
           >
             <Home className="w-4 h-4 shrink-0" />
-            <span>Studio Index</span>
+            <span className="min-w-0 flex-1 truncate text-left">Studio Index</span>
           </button>
 
           {navCategories.map((cat) => {
@@ -1510,17 +1515,17 @@ const StudioShell: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => handleCategoryClick(cat)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors whitespace-nowrap ${
+                  className={`w-full min-w-0 flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-xs font-bold uppercase tracking-wider transition-colors ${
                     catActive
                       ? 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/30'
                       : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/70 border border-transparent'
                   }`}
                 >
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex items-center gap-2 min-w-0 flex-1">
                     <CatIcon className="w-4 h-4 shrink-0" />
-                    <span>{cat.label}</span>
+                    <span className="truncate">{cat.label}</span>
                   </span>
-                  <span className="flex items-center gap-1.5">
+                  <span className="flex items-center gap-1 shrink-0">
                     {catBadgeTotal > 0 && (
                       <span className="font-mono tabular-nums text-[11px] text-amber-400">
                         {catBadgeTotal}
@@ -1535,7 +1540,7 @@ const StudioShell: React.FC = () => {
                 </button>
 
                 {isExpanded && (
-                  <div className="pl-2 space-y-0.5 border-l border-emerald-950/70 ml-3.5">
+                  <div className="pl-2 space-y-0.5 border-l border-emerald-950/70 ml-3">
                     {cat.items.map((item) => {
                       const Icon = item.icon;
                       const active = activeTab === item.id;
@@ -1544,18 +1549,19 @@ const StudioShell: React.FC = () => {
                           key={item.id}
                           type="button"
                           onClick={() => selectTabWithCategory(item.id)}
-                          className={`w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
+                          title={item.label}
+                          className={`w-full min-w-0 flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors ${
                             active
                               ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40'
                               : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/70 border border-transparent'
                           }`}
                         >
-                          <span className="flex items-center gap-2.5">
+                          <span className="flex items-center gap-2 min-w-0 flex-1">
                             <Icon className="w-3.5 h-3.5 shrink-0" />
-                            <span>{item.label}</span>
+                            <span className="truncate">{item.label}</span>
                           </span>
                           {typeof item.badge === 'number' && item.badge > 0 && (
-                            <span className="font-mono tabular-nums text-[11px] text-amber-400">
+                            <span className="font-mono tabular-nums text-[11px] text-amber-400 shrink-0">
                               {item.badge}
                             </span>
                           )}
@@ -1572,14 +1578,14 @@ const StudioShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setNotificationsOpen(true)}
-              className="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 border border-transparent transition-colors whitespace-nowrap"
+              className="w-full min-w-0 flex items-center justify-between gap-3 px-3 py-2.5 rounded-lg text-xs font-semibold text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 border border-transparent transition-colors"
             >
-              <span className="flex items-center gap-2.5">
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
                 <Bell className="w-4 h-4 shrink-0" />
-                <span>Notifications</span>
+                <span className="truncate">Notifications</span>
               </span>
               {unreadNotifsCount > 0 && (
-                <span className="font-mono tabular-nums text-xs text-emerald-400">
+                <span className="font-mono tabular-nums text-xs text-emerald-400 shrink-0">
                   {unreadNotifsCount}
                 </span>
               )}
@@ -1623,51 +1629,54 @@ const StudioShell: React.FC = () => {
 
       {/* Main Content */}
       <div className="flex-1 min-w-0 flex flex-col h-full pb-16 lg:pb-0 overflow-hidden">
-        <header className="h-14 shrink-0 z-20 bg-[#080e12]/88 backdrop-blur-md border-b border-emerald-950/70 px-3 sm:px-5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+        <header className="h-14 shrink-0 z-30 bg-[#080e12]/90 backdrop-blur-md border-b border-emerald-950/70 px-3 sm:px-5 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <span className="lg:hidden font-display text-sm font-bold text-emerald-300 whitespace-nowrap shrink-0">
               Zayro Studio
             </span>
             <button
               type="button"
               onClick={() => setActiveTab('hub')}
-              className="hidden lg:inline-flex items-center gap-1 text-xs font-medium text-emerald-400/90 hover:text-emerald-300 whitespace-nowrap"
+              className="hidden lg:inline-flex items-center gap-1 text-xs font-medium text-emerald-400/90 hover:text-emerald-300 whitespace-nowrap shrink-0"
+              title="Back to Studio Index"
             >
-              <Home className="w-3.5 h-3.5" />
-              <span>Index</span>
+              <Home className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">Index</span>
             </button>
-            <span className="hidden lg:inline text-slate-600">/</span>
-            <span className="hidden lg:inline text-xs font-medium text-slate-400 whitespace-nowrap">
+            <span className="hidden xl:inline text-slate-600 shrink-0">/</span>
+            <span className="hidden xl:inline text-xs font-medium text-slate-400 whitespace-nowrap shrink-0">
               {activeCategory.label}
             </span>
-            <span className="hidden lg:inline text-slate-600">/</span>
-            <span className="hidden lg:inline font-display text-xs sm:text-sm font-semibold text-slate-100 truncate">
+            <span className="hidden lg:inline text-slate-600 shrink-0">/</span>
+            <span className="hidden lg:inline font-display text-xs sm:text-sm font-semibold text-slate-100 truncate min-w-0">
               {currentNavLabel}
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setPortalMode('select')}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 transition-colors whitespace-nowrap shrink-0"
+              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 transition-colors whitespace-nowrap shrink-0"
               title="Switch between Bloxd Studio, Zayro Studio, and Games Hub"
+              aria-label="Switch Hub"
             >
-              <LayoutGrid className="w-3 h-3" />
-              <span>Hubs</span>
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">Hubs</span>
             </button>
             <button
               type="button"
               onClick={() => setStudio16x9((v) => !v)}
-              className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+              className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
                 studio16x9
                   ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
-                  : 'bg-[#0d161c]/90 border-slate-800 text-slate-300'
+                  : 'bg-[#0d161c]/90 border-slate-800 text-slate-300 hover:border-slate-700'
               }`}
-              title="Toggle 16:9 Studio Fit vs Full Width"
+              title={studio16x9 ? 'Switch to Full Width layout' : 'Switch to 16:9 Studio Fit'}
+              aria-label="Toggle 16:9 Fit"
             >
-              <Maximize2 className="w-3 h-3" />
-              <span>{studio16x9 ? '16:9 Fit' : 'Wide'}</span>
+              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{studio16x9 ? '16:9' : 'Wide'}</span>
             </button>
             <HeaderBackgroundPicker />
             <HeaderMusicButton />
@@ -1684,22 +1693,23 @@ const StudioShell: React.FC = () => {
               type="button"
               onClick={toggleFaceCam}
               disabled={camLoading}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 faceCamOn
                   ? 'bg-emerald-500 text-slate-950 hover:bg-emerald-400'
                   : 'bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-slate-200'
               }`}
               aria-label={faceCamOn ? 'Turn off FaceCam' : 'Turn on FaceCam'}
+              title={faceCamOn ? 'Turn off FaceCam' : 'Turn on FaceCam'}
             >
               {faceCamOn ? (
                 <>
-                  <Video className="w-4 h-4" />
-                  <span className="hidden sm:inline">Cam On</span>
+                  <Video className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">Cam On</span>
                 </>
               ) : (
                 <>
-                  <VideoOff className="w-4 h-4 text-emerald-400" />
-                  <span className="hidden sm:inline">{camLoading ? 'Starting...' : 'FaceCam'}</span>
+                  <VideoOff className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                  <span className="hidden xl:inline">{camLoading ? '...' : 'Cam'}</span>
                 </>
               )}
             </button>
@@ -1707,13 +1717,13 @@ const StudioShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setNotificationsOpen(true)}
-              className="relative inline-flex items-center gap-2 px-3 py-2 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap"
+              className="relative inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-200 transition-colors whitespace-nowrap shrink-0"
               aria-label="Open notifications"
+              title="Notifications"
             >
-              <Bell className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Notifications</span>
+              <Bell className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               {unreadNotifsCount > 0 && (
-                <span className="font-mono tabular-nums text-xs text-amber-400 font-bold">
+                <span className="font-mono tabular-nums text-[11px] text-amber-400 font-bold">
                   {unreadNotifsCount}
                 </span>
               )}
@@ -1722,12 +1732,13 @@ const StudioShell: React.FC = () => {
             <button
               type="button"
               onClick={() => setProfileModalOpen(true)}
-              className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs sm:text-sm font-medium text-slate-100 transition-colors whitespace-nowrap shrink-0"
+              title={`${studioUser.name} (@${studioUser.username})`}
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-100 transition-colors whitespace-nowrap shrink-0"
             >
               <div className="w-6 h-6 rounded overflow-hidden border border-emerald-500/40 shrink-0">
                 <SafeImage src={studioUser.avatarUrl} alt={studioUser.name} className="w-full h-full object-cover" />
               </div>
-              <span className="hidden sm:inline max-w-[140px] truncate">{studioUser.name}</span>
+              <span className="hidden 2xl:inline max-w-[110px] truncate">{studioUser.name}</span>
               <AdminBadgeIcon
                 username={studioUser.username}
                 member={studioUser}
@@ -1996,6 +2007,10 @@ const StudioShell: React.FC = () => {
                   }}
                   onLeaderboardUpdate={setLeaderboard}
                   onMelonLeaderboardUpdate={setMelonLeaderboard}
+                  sendWsEvent={sendWsEvent}
+                  subscribeWsEvent={subscribeWsEvent}
+                  wsConnected={wsConnected}
+                  selfSocketId={selfSocketId}
                 />
               )}
 

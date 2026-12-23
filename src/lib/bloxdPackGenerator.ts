@@ -18,9 +18,8 @@ export interface BaseConfig {
   id: string;
   displayName: string;
   targetFile: string;
+  baseHint: string;
   isGlass?: boolean;
-  isStrippedLog?: boolean;
-  isLog?: boolean;
   tintMode?: TintMode;
   variants: BaseVariant[];
 }
@@ -31,6 +30,7 @@ export interface StandaloneBlock {
   category: 'workstations' | 'chests' | 'nature' | 'building' | 'utility';
 }
 
+// 100% verified against official Bloxdy/texture-packs (default/textures & default2/textures)
 export const FOOD_BARREL_ITEMS: FoodBarrelItem[] = [
   { name: 'Apple', prefix: 'apple_block', color: '#ef4444' },
   { name: 'Banana', prefix: 'banana_block', color: '#facc15' },
@@ -50,7 +50,9 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'planks',
     displayName: 'Wood Planks',
     targetFile: 'planks_maple.png',
+    baseHint: 'Neutral grayscale planks base — generates all 28 official Bloxd planks',
     variants: [
+      { file: 'planks_maple.png', name: 'Maple Planks', color: '#c6935a' },
       { file: 'planks_pine.png', name: 'Pine Planks', color: '#8c603e' },
       { file: 'planks_plum.png', name: 'Plum Planks', color: '#7a3e5c' },
       { file: 'planks_cedar.png', name: 'Cedar Planks', color: '#b84f33' },
@@ -62,8 +64,7 @@ export const BASE_CONFIGS: BaseConfig[] = [
       { file: 'planks_spectral.png', name: 'Spectral Planks', color: '#38bdf8' },
       { file: 'planks_mango.png', name: 'Mango Planks', color: '#ff8c33' },
       { file: 'planks_elm.png', name: 'Elm Planks', color: '#a16207' },
-      { file: 'bamboo_planks.png', name: 'Bamboo Planks', color: '#84cc16' },
-      { file: 'white_planks.png', name: 'White Planks', color: '#ffffff' },
+      { file: 'white_planks.png', name: 'White Planks', color: '#f8fafc' },
       { file: 'light_gray_planks.png', name: 'Light Gray Planks', color: '#cbd5e1' },
       { file: 'gray_planks.png', name: 'Gray Planks', color: '#64748b' },
       { file: 'black_planks.png', name: 'Black Planks', color: '#1e293b' },
@@ -83,10 +84,11 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'logs',
-    displayName: 'Tree Logs (Bark Side)',
+    displayName: 'Tree Logs',
     targetFile: 'log_maple.png',
-    isLog: true,
+    baseHint: 'Neutral grayscale bark base — generates all 12 official Bloxd logs',
     variants: [
+      { file: 'log_maple.png', name: 'Maple Log', color: '#9c6639' },
       { file: 'log_pine.png', name: 'Pine Log', color: '#784b2e' },
       { file: 'log_plum.png', name: 'Plum Log', color: '#6b334f' },
       { file: 'log_cedar.png', name: 'Cedar Log', color: '#a64124' },
@@ -101,29 +103,12 @@ export const BASE_CONFIGS: BaseConfig[] = [
     ],
   },
   {
-    id: 'log_tops',
-    displayName: 'Tree Log Tops (Cut Rings)',
-    targetFile: 'log_maple_top.png',
-    variants: [
-      { file: 'log_pine_top.png', name: 'Pine Log Top', color: '#9a6c47' },
-      { file: 'log_plum_top.png', name: 'Plum Log Top', color: '#884a6a' },
-      { file: 'log_cedar_top.png', name: 'Cedar Log Top', color: '#ba583a' },
-      { file: 'log_aspen_top.png', name: 'Aspen Log Top', color: '#f5edd6' },
-      { file: 'log_jungle_top.png', name: 'Jungle Log Top', color: '#ab6b3a' },
-      { file: 'log_palm_top.png', name: 'Palm Log Top', color: '#d8ad62' },
-      { file: 'log_pear_top.png', name: 'Pear Log Top', color: '#b5ab58' },
-      { file: 'log_cherry_top.png', name: 'Cherry Log Top', color: '#f66377' },
-      { file: 'log_spectral_top.png', name: 'Spectral Log Top', color: '#38bdf8' },
-      { file: 'log_mango_top.png', name: 'Mango Log Top', color: '#f5822a' },
-      { file: 'log_elm_top.png', name: 'Elm Log Top', color: '#a16207' },
-    ],
-  },
-  {
     id: 'stripped_logs',
-    displayName: 'Stripped Logs (Wood Side)',
+    displayName: 'Stripped Logs',
     targetFile: 'stripped_maple_log.png',
-    isStrippedLog: true,
+    baseHint: 'Neutral grayscale stripped wood base — generates all 12 official stripped logs',
     variants: [
+      { file: 'stripped_maple_log.png', name: 'Stripped Maple', color: '#c99762' },
       { file: 'stripped_pine_log.png', name: 'Stripped Pine', color: '#9a6c47' },
       { file: 'stripped_plum_log.png', name: 'Stripped Plum', color: '#884a6a' },
       { file: 'stripped_cedar_log.png', name: 'Stripped Cedar', color: '#ba583a' },
@@ -138,48 +123,41 @@ export const BASE_CONFIGS: BaseConfig[] = [
     ],
   },
   {
-    id: 'stripped_log_tops',
-    displayName: 'Stripped Log Tops (Cut Rings)',
-    targetFile: 'stripped_maple_log_top.png',
-    variants: [
-      { file: 'stripped_pine_log_top.png', name: 'Stripped Pine Top', color: '#a67b56' },
-      { file: 'stripped_plum_log_top.png', name: 'Stripped Plum Top', color: '#965678' },
-      { file: 'stripped_cedar_log_top.png', name: 'Stripped Cedar Top', color: '#c86646' },
-      { file: 'stripped_aspen_log_top.png', name: 'Stripped Aspen Top', color: '#f7f1de' },
-      { file: 'stripped_jungle_log_top.png', name: 'Stripped Jungle Top', color: '#b97845' },
-      { file: 'stripped_palm_log_top.png', name: 'Stripped Palm Top', color: '#e2ba70' },
-      { file: 'stripped_pear_log_top.png', name: 'Stripped Pear Top', color: '#c0b864' },
-      { file: 'stripped_cherry_log_top.png', name: 'Stripped Cherry Top', color: '#f87688' },
-      { file: 'stripped_spectral_log_top.png', name: 'Stripped Spectral Top', color: '#60cdf9' },
-      { file: 'stripped_mango_log_top.png', name: 'Stripped Mango Top', color: '#f7933b' },
-      { file: 'stripped_elm_log_top.png', name: 'Stripped Elm Top', color: '#b47412' },
-    ],
-  },
-  {
     id: 'leaves',
-    displayName: 'Leaves (Standard & Autumn)',
+    displayName: 'Leaves (Standard, Autumn, Fruity & Cone)',
     targetFile: 'leaves_maple.png',
+    baseHint: 'One neutral grayscale leaf base — generates all 21 official leaves including Fruity & Pine Cone',
     variants: [
+      { file: 'leaves_maple.png', name: 'Maple Leaves', color: '#22c55e' },
       { file: 'leaves_pine.png', name: 'Pine Leaves', color: '#15803d' },
       { file: 'leaves_plum.png', name: 'Plum Leaves', color: '#4d7c0f' },
       { file: 'leaves_cedar.png', name: 'Cedar Leaves', color: '#166534' },
       { file: 'leaves_aspen.png', name: 'Aspen Leaves', color: '#84cc16' },
       { file: 'leaves_jungle.png', name: 'Jungle Leaves', color: '#16a34a' },
       { file: 'leaves_palm.png', name: 'Palm Leaves', color: '#65a30d' },
-      { file: 'leaves_pear.png', name: 'Pear Leaves', color: '#84cc16' },
+      { file: 'leaves_pear.png', name: 'Pear Leaves', color: '#a3e635' },
       { file: 'leaves_cherry.png', name: 'Cherry Leaves', color: '#f472b6' },
       { file: 'leaves_spectral.png', name: 'Spectral Leaves', color: '#2dd4bf' },
       { file: 'leaves_mango.png', name: 'Mango Leaves', color: '#4ade80' },
-      { file: 'leaves_elm.png', name: 'Elm Leaves', color: '#22c55e' },
+      { file: 'leaves_elm.png', name: 'Elm Leaves', color: '#10b981' },
       { file: 'leaves_maple_autumn.png', name: 'Autumn Maple Leaves', color: '#f97316' },
       { file: 'leaves_aspen_autumn.png', name: 'Autumn Aspen Leaves', color: '#eab308' },
+      { file: 'leaves_maple_fruity.png', name: 'Fruity Maple Leaves', color: '#ef4444' },
+      { file: 'leaves_cherry_fruity.png', name: 'Fruity Cherry Leaves', color: '#fb7185' },
+      { file: 'leaves_mango_fruity.png', name: 'Fruity Mango Leaves', color: '#fb923c' },
+      { file: 'leaves_palm_fruity.png', name: 'Fruity Palm Leaves', color: '#854d0e' },
+      { file: 'leaves_pear_fruity.png', name: 'Fruity Pear Leaves', color: '#bef264' },
+      { file: 'leaves_plum_fruity.png', name: 'Fruity Plum Leaves', color: '#a855f7' },
+      { file: 'leaves_pine_cone.png', name: 'Pine Cone Leaves', color: '#14532d' },
     ],
   },
   {
     id: 'wool',
-    displayName: 'Wool (16 Colors)',
+    displayName: 'Wool (All Official Colors)',
     targetFile: 'wool_colored_white.png',
+    baseHint: 'Neutral grayscale wool base — generates all 17 official wool files',
     variants: [
+      { file: 'wool_colored_white.png', name: 'White Wool', color: '#f8fafc' },
       { file: 'wool_colored_light_blue.png', name: 'Light Blue Wool', color: '#38bdf8' },
       { file: 'wool_colored_blue.png', name: 'Blue Wool', color: '#2563eb' },
       { file: 'wool_colored_silver.png', name: 'Silver Wool', color: '#cbd5e1' },
@@ -202,7 +180,9 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'concrete',
     displayName: 'Concrete (16 Colors)',
     targetFile: 'white_concrete.png',
+    baseHint: 'Neutral grayscale concrete base — generates all 16 concrete colors',
     variants: [
+      { file: 'white_concrete.png', name: 'White Concrete', color: '#f8fafc' },
       { file: 'light_gray_concrete.png', name: 'Light Gray Concrete', color: '#94a3b8' },
       { file: 'gray_concrete.png', name: 'Gray Concrete', color: '#475569' },
       { file: 'black_concrete.png', name: 'Black Concrete', color: '#0f172a' },
@@ -224,10 +204,11 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'glass',
     displayName: 'Plain Glass (Alpha Locked)',
     targetFile: 'glass.png',
+    baseHint: 'Neutral grayscale glass base — alpha transparency stays preserved',
     isGlass: true,
     variants: [
+      { file: 'glass.png', name: 'Clear Glass', color: '#e2e8f0' },
       { file: 'glass_white.png', name: 'White Glass', color: '#ffffff' },
-      { file: 'glass_silver.png', name: 'Silver Glass', color: '#cbd5e1' },
       { file: 'glass_light_gray.png', name: 'Light Gray Glass', color: '#94a3b8' },
       { file: 'glass_gray.png', name: 'Gray Glass', color: '#475569' },
       { file: 'glass_black.png', name: 'Black Glass', color: '#1e293b' },
@@ -249,8 +230,10 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'patterned_glass',
     displayName: 'Patterned Glass (Alpha Locked)',
     targetFile: 'patterned_glass_white.png',
+    baseHint: 'Neutral grayscale patterned glass — generates all 16 official colors',
     isGlass: true,
     variants: [
+      { file: 'patterned_glass_white.png', name: 'White Patterned', color: '#f8fafc' },
       { file: 'patterned_glass_black.png', name: 'Black Patterned', color: '#1e293b' },
       { file: 'patterned_glass_blue.png', name: 'Blue Patterned', color: '#3b82f6' },
       { file: 'patterned_glass_brown.png', name: 'Brown Patterned', color: '#854d0e' },
@@ -270,10 +253,13 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'hardened_clay',
-    displayName: 'Hardened Clay / Terracotta',
+    displayName: 'Clay & Stained Terracotta',
     targetFile: 'hardened_clay.png',
+    baseHint: 'Neutral grayscale clay base — generates clay & all 16 stained clay variants',
     variants: [
-      { file: 'hardened_clay_stained_white.png', name: 'White Clay', color: '#ffffff' },
+      { file: 'clay.png', name: 'Raw Clay', color: '#94a3b8' },
+      { file: 'hardened_clay.png', name: 'Hardened Clay', color: '#b47459' },
+      { file: 'hardened_clay_stained_white.png', name: 'White Clay', color: '#f8fafc' },
       { file: 'hardened_clay_stained_silver.png', name: 'Silver Clay', color: '#cbd5e1' },
       { file: 'hardened_clay_stained_gray.png', name: 'Gray Clay', color: '#64748b' },
       { file: 'hardened_clay_stained_black.png', name: 'Black Clay', color: '#1e293b' },
@@ -293,9 +279,11 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'glazed_terracotta',
-    displayName: 'Glazed Terracotta',
+    displayName: 'Glazed Terracotta (16 Colors)',
     targetFile: 'white_glazed_terracotta.png',
+    baseHint: 'Neutral grayscale glazed tile base — generates all 16 official glazed terracotta blocks',
     variants: [
+      { file: 'white_glazed_terracotta.png', name: 'White Ceramic', color: '#f8fafc' },
       { file: 'light_gray_glazed_terracotta.png', name: 'Light Gray Ceramic', color: '#cbd5e1' },
       { file: 'gray_glazed_terracotta.png', name: 'Gray Ceramic', color: '#64748b' },
       { file: 'black_glazed_terracotta.png', name: 'Black Ceramic', color: '#1e293b' },
@@ -315,34 +303,60 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'chalk',
-    displayName: 'Chalk (Smooth Solid)',
+    displayName: 'Chalk (All 17 Official)',
     targetFile: 'chalk.png',
+    baseHint: 'Neutral grayscale chalk base — generates chalk & all 16 official chalk colors',
     variants: [
+      { file: 'chalk.png', name: 'Default Chalk', color: '#f1f5f9' },
       { file: 'chalk_white.png', name: 'White Chalk', color: '#ffffff' },
+      { file: 'chalk_light_gray.png', name: 'Light Gray Chalk', color: '#cbd5e1' },
+      { file: 'chalk_gray.png', name: 'Gray Chalk', color: '#64748b' },
       { file: 'chalk_black.png', name: 'Black Chalk', color: '#1e293b' },
-      { file: 'chalk_blue.png', name: 'Blue Chalk', color: '#3b82f6' },
+      { file: 'chalk_brown.png', name: 'Brown Chalk', color: '#78350f' },
       { file: 'chalk_red.png', name: 'Red Chalk', color: '#ef4444' },
+      { file: 'chalk_orange.png', name: 'Orange Chalk', color: '#f97316' },
       { file: 'chalk_yellow.png', name: 'Yellow Chalk', color: '#facc15' },
+      { file: 'chalk_lime.png', name: 'Lime Chalk', color: '#84cc16' },
       { file: 'chalk_green.png', name: 'Green Chalk', color: '#22c55e' },
+      { file: 'chalk_cyan.png', name: 'Cyan Chalk', color: '#06b6d4' },
+      { file: 'chalk_light_blue.png', name: 'Light Blue Chalk', color: '#38bdf8' },
+      { file: 'chalk_blue.png', name: 'Blue Chalk', color: '#3b82f6' },
+      { file: 'chalk_purple.png', name: 'Purple Chalk', color: '#a855f7' },
+      { file: 'chalk_magenta.png', name: 'Magenta Chalk', color: '#d946ef' },
+      { file: 'chalk_pink.png', name: 'Pink Chalk', color: '#f472b6' },
     ],
   },
   {
     id: 'chalk_bricks',
-    displayName: 'Chalk Bricks (Brick Pattern)',
+    displayName: 'Chalk Bricks (All 16 Official)',
     targetFile: 'chalk_bricks_white.png',
+    baseHint: 'Neutral grayscale chalk brick base — generates all 16 official colors',
     variants: [
+      { file: 'chalk_bricks_white.png', name: 'White Chalk Bricks', color: '#f8fafc' },
+      { file: 'chalk_bricks_light_gray.png', name: 'Light Gray Chalk Bricks', color: '#cbd5e1' },
+      { file: 'chalk_bricks_gray.png', name: 'Gray Chalk Bricks', color: '#64748b' },
       { file: 'chalk_bricks_black.png', name: 'Black Chalk Bricks', color: '#1e293b' },
-      { file: 'chalk_bricks_blue.png', name: 'Blue Chalk Bricks', color: '#3b82f6' },
+      { file: 'chalk_bricks_brown.png', name: 'Brown Chalk Bricks', color: '#78350f' },
       { file: 'chalk_bricks_red.png', name: 'Red Chalk Bricks', color: '#ef4444' },
+      { file: 'chalk_bricks_orange.png', name: 'Orange Chalk Bricks', color: '#f97316' },
       { file: 'chalk_bricks_yellow.png', name: 'Yellow Chalk Bricks', color: '#facc15' },
+      { file: 'chalk_bricks_lime.png', name: 'Lime Chalk Bricks', color: '#84cc16' },
       { file: 'chalk_bricks_green.png', name: 'Green Chalk Bricks', color: '#22c55e' },
+      { file: 'chalk_bricks_cyan.png', name: 'Cyan Chalk Bricks', color: '#06b6d4' },
+      { file: 'chalk_bricks_light_blue.png', name: 'Light Blue Chalk Bricks', color: '#38bdf8' },
+      { file: 'chalk_bricks_blue.png', name: 'Blue Chalk Bricks', color: '#3b82f6' },
+      { file: 'chalk_bricks_purple.png', name: 'Purple Chalk Bricks', color: '#a855f7' },
+      { file: 'chalk_bricks_magenta.png', name: 'Magenta Chalk Bricks', color: '#d946ef' },
+      { file: 'chalk_bricks_pink.png', name: 'Pink Chalk Bricks', color: '#f472b6' },
     ],
   },
   {
     id: 'neon',
-    displayName: 'Neon Solids',
+    displayName: 'Neon Solids (16 Colors)',
     targetFile: 'neon_white.png',
+    baseHint: 'Neutral grayscale glow frame base — generates all 16 official neon blocks',
     variants: [
+      { file: 'neon_white.png', name: 'Neon White', color: '#f8fafc' },
       { file: 'neon_black.png', name: 'Neon Black', color: '#1e293b' },
       { file: 'neon_blue.png', name: 'Neon Blue', color: '#38bdf8' },
       { file: 'neon_brown.png', name: 'Neon Brown', color: '#b45309' },
@@ -362,9 +376,11 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'stone',
-    displayName: 'Raw Stone (Natural Speckle)',
+    displayName: 'Raw Stone',
     targetFile: 'stone.png',
+    baseHint: 'Neutral grayscale stone grain base — generates all 4 raw stone blocks',
     variants: [
+      { file: 'stone.png', name: 'Stone', color: '#9ca3af' },
       { file: 'stone_andesite.png', name: 'Raw Andesite', color: '#78716c' },
       { file: 'stone_diorite.png', name: 'Raw Diorite', color: '#e2e8f0' },
       { file: 'stone_granite.png', name: 'Raw Granite', color: '#b45309' },
@@ -374,7 +390,9 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'smooth_stone',
     displayName: 'Smooth / Polished Stone',
     targetFile: 'smooth_stone.png',
+    baseHint: 'Neutral grayscale smooth stone base — generates all 4 polished stones',
     variants: [
+      { file: 'smooth_stone.png', name: 'Smooth Stone', color: '#b8bec7' },
       { file: 'stone_andesite_smooth.png', name: 'Smooth Andesite', color: '#8a8580' },
       { file: 'stone_diorite_smooth.png', name: 'Smooth Diorite', color: '#f1f5f9' },
       { file: 'stone_granite_smooth.png', name: 'Smooth Granite', color: '#d97706' },
@@ -382,19 +400,26 @@ export const BASE_CONFIGS: BaseConfig[] = [
   },
   {
     id: 'stonebrick',
-    displayName: 'Stone Bricks (Brick Pattern)',
+    displayName: 'Stone Bricks',
     targetFile: 'stonebrick.png',
+    baseHint: 'Neutral grayscale brick base — generates all official stone & andesite bricks',
     variants: [
+      { file: 'stonebrick.png', name: 'Stone Brick', color: '#9ca3af' },
       { file: 'andesite_brick.png', name: 'Andesite Brick', color: '#78716c' },
       { file: 'diorite_brick.png', name: 'Diorite Brick', color: '#e2e8f0' },
       { file: 'granite_brick.png', name: 'Granite Brick', color: '#b45309' },
+      { file: 'stone_andesite_bricks.png', name: 'Stone Andesite Bricks', color: '#6b7280' },
+      { file: 'stone_andesite_bricks_cracked.png', name: 'Cracked Andesite Bricks', color: '#57534e' },
+      { file: 'stone_andesite_bricks_mossy.png', name: 'Mossy Andesite Bricks', color: '#4d7c0f' },
     ],
   },
   {
     id: 'engraved_stone',
-    displayName: 'Engraved Stone (Chiseled)',
+    displayName: 'Engraved Stone',
     targetFile: 'engraved_andesite.png',
+    baseHint: 'Neutral grayscale chiseled stone base — generates all 3 engraved stones',
     variants: [
+      { file: 'engraved_andesite.png', name: 'Engraved Andesite', color: '#78716c' },
       { file: 'engraved_diorite.png', name: 'Engraved Diorite', color: '#cbd5e1' },
       { file: 'engraved_granite.png', name: 'Engraved Granite', color: '#92400e' },
     ],
@@ -403,21 +428,26 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'messy_stone',
     displayName: 'Messy Stone & Compressed Tiers',
     targetFile: 'messy_stone.png',
+    baseHint: 'Neutral grayscale cobble base — generates messy, andesite messy & all 6 compressed tiers',
     variants: [
-      { file: 'compressed_messy_stone.png', name: 'Compressed Messy Stone', color: '#475569' },
-      { file: 'extra_compressed_messy_stone.png', name: 'Extra Compressed', color: '#334155' },
-      { file: 'super_compressed_messy_stone.png', name: 'Super Compressed', color: '#1e293b' },
-      { file: 'hyper_compressed_messy_stone.png', name: 'Hyper Compressed', color: '#0f172a' },
-      { file: 'ultra_compressed_messy_stone.png', name: 'Ultra Compressed', color: '#090d16' },
-      { file: 'mega_compressed_messy_stone.png', name: 'Mega Compressed', color: '#04060a' },
+      { file: 'messy_stone.png', name: 'Messy Stone', color: '#9ca3af' },
+      { file: 'messy_stone_andesite.png', name: 'Messy Stone Andesite', color: '#78716c' },
+      { file: 'compressed_messy_stone.png', name: 'Compressed Messy Stone', color: '#64748b' },
+      { file: 'extra_compressed_messy_stone.png', name: 'Extra Compressed', color: '#475569' },
+      { file: 'super_compressed_messy_stone.png', name: 'Super Compressed', color: '#334155' },
+      { file: 'hyper_compressed_messy_stone.png', name: 'Hyper Compressed', color: '#1e293b' },
+      { file: 'ultra_compressed_messy_stone.png', name: 'Ultra Compressed', color: '#0f172a' },
+      { file: 'mega_compressed_messy_stone.png', name: 'Mega Compressed', color: '#090d16' },
     ],
   },
   {
     id: 'ores',
     displayName: 'Ores (Stone Preserved · Veins Tinted)',
     targetFile: 'coal_ore.png',
+    baseHint: 'Base ore stone — keeps stone gray while recoloring only the ore crystals',
     tintMode: 'ore-veins',
     variants: [
+      { file: 'coal_ore.png', name: 'Coal Ore', color: '#1e293b' },
       { file: 'iron_ore.png', name: 'Iron Ore', color: '#d97706' },
       { file: 'gold_ore.png', name: 'Gold Ore', color: '#facc15' },
       { file: 'diamond_ore.png', name: 'Diamond Ore', color: '#06b6d4' },
@@ -430,7 +460,9 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'mineral_blocks',
     displayName: 'Mineral Blocks',
     targetFile: 'iron_block.png',
+    baseHint: 'Neutral grayscale metal block base — generates all 7 official mineral blocks',
     variants: [
+      { file: 'iron_block.png', name: 'Iron Block', color: '#cbd5e1' },
       { file: 'coal_block.png', name: 'Coal Block', color: '#1e293b' },
       { file: 'gold_block.png', name: 'Gold Block', color: '#facc15' },
       { file: 'diamond_block.png', name: 'Diamond Block', color: '#06b6d4' },
@@ -443,7 +475,10 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'grass',
     displayName: 'Grass Top',
     targetFile: 'grass_top.png',
+    baseHint: 'Neutral grayscale grass top base — generates all 6 official grass tops',
     variants: [
+      { file: 'grass_top.png', name: 'Grass Top', color: '#4ade80' },
+      { file: 'grass_block.png', name: 'Grass Block Top', color: '#22c55e' },
       { file: 'pine_grass.png', name: 'Pine Grass', color: '#166534' },
       { file: 'pine_grass_block.png', name: 'Pine Grass Block', color: '#15803d' },
       { file: 'jungle_grass_block.png', name: 'Jungle Grass Block', color: '#16a34a' },
@@ -453,45 +488,55 @@ export const BASE_CONFIGS: BaseConfig[] = [
   {
     id: 'grass_side',
     displayName: 'Grass Side (Dirt Preserved · Grass Tinted)',
-    targetFile: 'grass_side.png',
+    targetFile: 'grass_block_side.png',
+    baseHint: 'Base grass side — preserves brown dirt bottom while recoloring top grass fringe',
     tintMode: 'grass-side',
     variants: [
-      { file: 'pine_grass_side.png', name: 'Pine Grass Side', color: '#15803d' },
-      { file: 'jungle_grass_side.png', name: 'Jungle Grass Side', color: '#16a34a' },
-      { file: 'spectral_grass_side.png', name: 'Spectral Grass Side', color: '#06b6d4' },
+      { file: 'grass_block_side.png', name: 'Grass Block Side', color: '#22c55e' },
+      { file: 'grass_side.png', name: 'Grass Side (Legacy)', color: '#22c55e' },
+      { file: 'pine_grass_block_side.png', name: 'Pine Grass Side', color: '#15803d' },
+      { file: 'jungle_grass_block_side.png', name: 'Jungle Grass Side', color: '#16a34a' },
     ],
   },
   {
     id: 'sand',
-    displayName: 'Sand (Loose Grain)',
+    displayName: 'Sand',
     targetFile: 'sand.png',
-    variants: [{ file: 'red_sand.png', name: 'Red Sand', color: '#c2410c' }],
+    baseHint: 'Neutral grayscale sand base — generates Sand & Red Sand',
+    variants: [
+      { file: 'sand.png', name: 'Sand', color: '#e8d5a3' },
+      { file: 'red_sand.png', name: 'Red Sand', color: '#c2410c' },
+    ],
   },
   {
     id: 'sandstone',
     displayName: 'Sandstone (Layered Side)',
-    targetFile: 'sandstone.png',
+    targetFile: 'sandstone_normal.png',
+    baseHint: 'Neutral grayscale layered sandstone base — official names sandstone_normal & red_sandstone',
     variants: [
       { file: 'sandstone_normal.png', name: 'Sandstone Normal', color: '#e2b86e' },
       { file: 'red_sandstone.png', name: 'Red Sandstone', color: '#ea580c' },
-      { file: 'red_sandstone_normal.png', name: 'Red Sandstone Normal', color: '#c2410c' },
     ],
   },
   {
     id: 'sandstone_brick',
     displayName: 'Sandstone Bricks',
     targetFile: 'sandstone_brick.png',
-    variants: [{ file: 'red_sandstone_brick.png', name: 'Red Sandstone Brick', color: '#c2410c' }],
+    baseHint: 'Neutral grayscale sandstone brick base — generates both official colors',
+    variants: [
+      { file: 'sandstone_brick.png', name: 'Sandstone Brick', color: '#e2b86e' },
+      { file: 'red_sandstone_brick.png', name: 'Red Sandstone Brick', color: '#c2410c' },
+    ],
   },
   {
     id: 'sandstone_top',
-    displayName: 'Sandstone Top / Cut',
+    displayName: 'Sandstone Top & Cut',
     targetFile: 'sandstone_top.png',
+    baseHint: 'Neutral grayscale cut/top sandstone base — generates all 4 official variants',
     variants: [
-      { file: 'sandstone_bottom.png', name: 'Sandstone Bottom', color: '#c49755' },
+      { file: 'sandstone_top.png', name: 'Sandstone Top', color: '#e8d5a3' },
       { file: 'cut_sandstone.png', name: 'Cut Sandstone', color: '#e2b86e' },
       { file: 'red_sandstone_top.png', name: 'Red Sandstone Top', color: '#fb923c' },
-      { file: 'red_sandstone_bottom.png', name: 'Red Sandstone Bottom', color: '#c2410c' },
       { file: 'cut_red_sandstone.png', name: 'Cut Red Sandstone', color: '#ea580c' },
     ],
   },
@@ -499,45 +544,46 @@ export const BASE_CONFIGS: BaseConfig[] = [
     id: 'snow',
     displayName: 'Snow Blocks',
     targetFile: 'snow.png',
-    variants: [{ file: 'packed_snow.png', name: 'Packed Snow', color: '#e0f2fe' }],
+    baseHint: 'Neutral grayscale snow base — generates Snow & Packed Snow',
+    variants: [
+      { file: 'snow.png', name: 'Snow', color: '#f8fafc' },
+      { file: 'packed_snow.png', name: 'Packed Snow', color: '#dbeafe' },
+    ],
   },
 ];
 
+// Official standalone unique & multi-face Bloxd.io blocks (verified from Bloxdy/texture-packs)
 export const STANDALONE_BLOCKS: StandaloneBlock[] = [
-  // Workstations & Furnaces (Full multi-face coverage)
+  // Workstations & Furnaces
   { name: 'Crafting Table Top', file: 'crafting_table_top.png', category: 'workstations' },
   { name: 'Crafting Table Side', file: 'crafting_table_side.png', category: 'workstations' },
-  { name: 'Crafting Table Front', file: 'crafting_table_front.png', category: 'workstations' },
-  { name: 'Crafting Table Bottom', file: 'crafting_table_bottom.png', category: 'workstations' },
   { name: 'Furnace Front', file: 'furnace_front.png', category: 'workstations' },
-  { name: 'Furnace Front Lit', file: 'furnace_front_on.png', category: 'workstations' },
   { name: 'Furnace Side', file: 'furnace_side.png', category: 'workstations' },
   { name: 'Furnace Top', file: 'furnace_top.png', category: 'workstations' },
-  { name: 'Furnace Bottom', file: 'furnace_bottom.png', category: 'workstations' },
   { name: 'Salvaging Table', file: 'salvaging_table.png', category: 'workstations' },
-  { name: 'Salvaging Table Top', file: 'salvaging_table_top.png', category: 'workstations' },
-  { name: 'Salvaging Table Side', file: 'salvaging_table_side.png', category: 'workstations' },
   { name: 'Potion Table', file: 'potion_table.png', category: 'workstations' },
-  { name: 'Potion Table Top', file: 'potion_table_top.png', category: 'workstations' },
-  { name: 'Potion Table Side', file: 'potion_table_side.png', category: 'workstations' },
   { name: 'Bookshelf', file: 'bookshelf.png', category: 'workstations' },
   { name: 'Empty Bookshelf', file: 'bookshelf_empty.png', category: 'workstations' },
   { name: 'Crate', file: 'crate.png', category: 'workstations' },
 
-  // Chests (Top, Bottom, Front, Side, Back)
+  // Chests (Official multi-face files)
   { name: 'Wooden Chest Front', file: 'chest_front.png', category: 'chests' },
   { name: 'Wooden Chest Side', file: 'chest_side.png', category: 'chests' },
   { name: 'Wooden Chest Top', file: 'chest_top.png', category: 'chests' },
-  { name: 'Wooden Chest Bottom', file: 'chest_bottom.png', category: 'chests' },
+  { name: 'Wooden Chest Top 1', file: 'chest_top_1.png', category: 'chests' },
+  { name: 'Wooden Chest Top 2', file: 'chest_top_2.png', category: 'chests' },
   { name: 'Wooden Chest Back', file: 'chest_back.png', category: 'chests' },
   { name: 'Iron Chest Front', file: 'iron_chest_front.png', category: 'chests' },
   { name: 'Iron Chest Side', file: 'iron_chest_side.png', category: 'chests' },
-  { name: 'Iron Chest Top', file: 'iron_chest_top_1.png', category: 'chests' },
+  { name: 'Iron Chest Top 1', file: 'iron_chest_top_1.png', category: 'chests' },
+  { name: 'Iron Chest Top 2', file: 'iron_chest_top_2.png', category: 'chests' },
   { name: 'Iron Chest Bottom', file: 'iron_chest_bottom.png', category: 'chests' },
   { name: 'Iron Chest Back', file: 'iron_chest_back.png', category: 'chests' },
   { name: 'Moonstone Chest Front', file: 'moonstone_chest_front.png', category: 'chests' },
   { name: 'Moonstone Chest Side', file: 'moonstone_chest_side.png', category: 'chests' },
   { name: 'Moonstone Chest Top', file: 'moonstone_chest_top.png', category: 'chests' },
+  { name: 'Moonstone Chest Top 1', file: 'moonstone_chest_top_1.png', category: 'chests' },
+  { name: 'Moonstone Chest Top 2', file: 'moonstone_chest_top_2.png', category: 'chests' },
   { name: 'Moonstone Chest Bottom', file: 'moonstone_chest_bottom.png', category: 'chests' },
   { name: 'Moonstone Chest Back', file: 'moonstone_chest_back.png', category: 'chests' },
 
@@ -553,30 +599,19 @@ export const STANDALONE_BLOCKS: StandaloneBlock[] = [
   { name: 'Redstone Lamp On', file: 'redstone_lamp_on.png', category: 'utility' },
   { name: 'Sponge', file: 'sponge.png', category: 'utility' },
 
-  // Nature, Soil, Crops & Unique Leaves
+  // Nature, Soil & Crops (Fruity & Cone Leaves moved into Leaves base family!)
   { name: 'Dirt', file: 'dirt.png', category: 'nature' },
-  { name: 'Coarse Dirt (Pebbled)', file: 'coarse_dirt.png', category: 'nature' },
-  { name: 'Farmland (Tilled Soil)', file: 'farmland.png', category: 'nature' },
+  { name: 'Coarse Dirt', file: 'coarse_dirt.png', category: 'nature' },
+  { name: 'Rocky Dirt', file: 'rocky_dirt.png', category: 'nature' },
+  { name: 'Farmland', file: 'farmland.png', category: 'nature' },
   { name: 'Fertilised Soil', file: 'fertilised_soil.png', category: 'nature' },
   { name: 'Podzol Top', file: 'podzol_top.png', category: 'nature' },
-  { name: 'Podzol Side', file: 'podzol_side.png', category: 'nature' },
-  { name: 'Snowy Grass Side', file: 'snowy_grass_side.png', category: 'nature' },
   { name: 'Bread Block Top', file: 'bread_block_top.png', category: 'nature' },
   { name: 'Bread Block Side', file: 'bread_block_side.png', category: 'nature' },
   { name: 'Bread Block Front', file: 'bread_block_front.png', category: 'nature' },
   { name: 'Bread Block Back', file: 'bread_block_back.png', category: 'nature' },
   { name: 'Bread Block Bottom', file: 'bread_block_bottom.png', category: 'nature' },
   { name: 'Potato Block', file: 'potato_block.png', category: 'nature' },
-  { name: 'Fruity Maple Leaves', file: 'leaves_maple_fruity.png', category: 'nature' },
-  { name: 'Fruity Cherry Leaves', file: 'leaves_cherry_fruity.png', category: 'nature' },
-  { name: 'Fruity Elm Leaves', file: 'leaves_elm_fruity.png', category: 'nature' },
-  { name: 'Fruity Mango Leaves', file: 'leaves_mango_fruity.png', category: 'nature' },
-  { name: 'Fruity Palm Leaves', file: 'leaves_palm_fruity.png', category: 'nature' },
-  { name: 'Fruity Pear Leaves', file: 'leaves_pear_fruity.png', category: 'nature' },
-  { name: 'Fruity Plum Leaves', file: 'leaves_plum_fruity.png', category: 'nature' },
-  { name: 'Fruity Spectral Leaves', file: 'leaves_spectral_fruity.png', category: 'nature' },
-  { name: 'Pine Cone Leaves', file: 'leaves_pine_cone.png', category: 'nature' },
-  { name: 'Cedar Cone Leaves', file: 'leaves_cedar_cone.png', category: 'nature' },
   { name: 'Fat Cactus Side', file: 'cactus_side.png', category: 'nature' },
   { name: 'Fat Cactus Top', file: 'cactus_top.png', category: 'nature' },
   { name: 'Dry Fat Cactus', file: 'cactus_dry.png', category: 'nature' },
@@ -584,6 +619,7 @@ export const STANDALONE_BLOCKS: StandaloneBlock[] = [
   { name: 'Hay Block Top', file: 'hay_block_top.png', category: 'nature' },
   { name: 'Pine Cone Block Side', file: 'pine_cone_block_side.png', category: 'nature' },
   { name: 'Pine Cone Block Top', file: 'pine_cone_block_top.png', category: 'nature' },
+  { name: 'Pine Cone Block Bottom', file: 'pine_cone_block_bottom.png', category: 'nature' },
   { name: 'Watermelon Side', file: 'watermelon_side.png', category: 'nature' },
   { name: 'Watermelon Top', file: 'watermelon_top.png', category: 'nature' },
   { name: 'Melon Side', file: 'melon_side.png', category: 'nature' },
@@ -622,7 +658,6 @@ export const STANDALONE_BLOCKS: StandaloneBlock[] = [
   { name: 'Bedrock', file: 'bedrock.png', category: 'building' },
   { name: 'Netherrack', file: 'netherrack.png', category: 'building' },
   { name: 'Nether Brick', file: 'nether_brick.png', category: 'building' },
-  { name: 'Soul Sand', file: 'soul_sand.png', category: 'building' },
   { name: 'End Stone', file: 'end_stone.png', category: 'building' },
   { name: 'Gravel', file: 'gravel.png', category: 'building' },
   { name: 'Green Stone', file: 'green_stone.png', category: 'building' },
@@ -631,6 +666,80 @@ export const STANDALONE_BLOCKS: StandaloneBlock[] = [
 ];
 
 export type LoadedTextureSource = HTMLCanvasElement | HTMLImageElement;
+
+// --- High-speed cached pixel & tint engine (eliminates UI lag) ---
+interface CachedSourcePixels {
+  id: number;
+  w: number;
+  h: number;
+  rgba: Uint8ClampedArray;
+  medianLum: number;
+  peakLum: number;
+  minLum: number;
+  rawDataUrl?: string;
+  grayDataUrl?: string;
+}
+
+let nextSourceId = 1;
+const sourcePixelCache = new WeakMap<LoadedTextureSource, CachedSourcePixels>();
+const tintDataUrlCache = new Map<string, string>();
+const MAX_TINT_CACHE = 900;
+
+let sharedScratchCanvas: HTMLCanvasElement | null = null;
+let sharedScratchCtx: CanvasRenderingContext2D | null = null;
+
+function getScratchCanvas(w: number, h: number): {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+} | null {
+  if (!sharedScratchCanvas) {
+    sharedScratchCanvas = document.createElement('canvas');
+    sharedScratchCtx = sharedScratchCanvas.getContext('2d', { willReadFrequently: true });
+  }
+  if (!sharedScratchCtx) return null;
+  if (sharedScratchCanvas.width !== w) sharedScratchCanvas.width = w;
+  if (sharedScratchCanvas.height !== h) sharedScratchCanvas.height = h;
+  return { canvas: sharedScratchCanvas, ctx: sharedScratchCtx };
+}
+
+function getSourcePixels(src: LoadedTextureSource): CachedSourcePixels | null {
+  const existing = sourcePixelCache.get(src);
+  if (existing) return existing;
+
+  const w = src instanceof HTMLImageElement ? src.naturalWidth || src.width : src.width;
+  const h = src instanceof HTMLImageElement ? src.naturalHeight || src.height : src.height;
+  if (!w || !h) return null;
+
+  const scratch = getScratchCanvas(w, h);
+  if (!scratch) return null;
+
+  scratch.ctx.clearRect(0, 0, w, h);
+  scratch.ctx.drawImage(src, 0, 0);
+  const imgData = scratch.ctx.getImageData(0, 0, w, h);
+  const rgba = new Uint8ClampedArray(imgData.data);
+
+  const lums: number[] = [];
+  for (let i = 0; i < rgba.length; i += 4) {
+    if (rgba[i + 3] === 0) continue;
+    lums.push((rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8);
+  }
+  lums.sort((a, b) => a - b);
+  const minLum = lums.length ? lums[Math.floor(lums.length * 0.08)] : 60;
+  const medianLum = lums.length ? lums[Math.floor(lums.length * 0.5)] : 128;
+  const peakLum = lums.length ? Math.max(120, lums[Math.floor(lums.length * 0.92)]) : 210;
+
+  const cached: CachedSourcePixels = {
+    id: nextSourceId++,
+    w,
+    h,
+    rgba,
+    medianLum,
+    peakLum,
+    minLum,
+  };
+  sourcePixelCache.set(src, cached);
+  return cached;
+}
 
 function parseHexRgb(hexColor: string): [number, number, number] {
   const cleanHex = hexColor.trim().startsWith('#') ? hexColor.trim() : `#${hexColor.trim()}`;
@@ -653,9 +762,44 @@ export function isGrayscalePixel(r: number, g: number, b: number): boolean {
   const minC = Math.min(r, g, b);
   const chroma = maxC - minC;
   const sat = maxC === 0 ? 0 : chroma / maxC;
-  // Pure or near-neutral gray ("dhusor") pixels only.
-  // Preserves colored regions (brown wood, dirt, green leaves, red fruit, gold, blue accents, etc.).
   return chroma <= 26 || (chroma <= 40 && sat <= 0.2);
+}
+
+function setLruTint(key: string, value: string) {
+  if (tintDataUrlCache.size >= MAX_TINT_CACHE) {
+    const oldest = tintDataUrlCache.keys().next().value;
+    if (oldest) tintDataUrlCache.delete(oldest);
+  }
+  tintDataUrlCache.set(key, value);
+}
+
+export function grayscaleBaseToDataUrl(src: LoadedTextureSource): string {
+  const cached = getSourcePixels(src);
+  if (!cached) return '';
+  if (cached.grayDataUrl) return cached.grayDataUrl;
+
+  const scratch = getScratchCanvas(cached.w, cached.h);
+  if (!scratch) return '';
+
+  const out = new ImageData(new Uint8ClampedArray(cached.rgba), cached.w, cached.h);
+  const data = out.data;
+  const span = Math.max(40, cached.peakLum - cached.minLum);
+
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i + 3] === 0) continue;
+    const rawLum = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+    // Normalize into clean neutral grayscale (preserving contrast & highlights)
+    const norm = Math.max(0.2, Math.min(1.0, (rawLum - cached.minLum) / span * 0.72 + 0.28));
+    const gray = Math.min(250, Math.round(norm * 245));
+    data[i] = gray;
+    data[i + 1] = gray;
+    data[i + 2] = gray;
+  }
+
+  scratch.ctx.putImageData(out, 0, 0);
+  const url = scratch.canvas.toDataURL('image/png');
+  cached.grayDataUrl = url;
+  return url;
 }
 
 export function vibrantTintToDataUrl(
@@ -663,39 +807,32 @@ export function vibrantTintToDataUrl(
   hexColor: string,
   isGlass = false,
   tintMode: TintMode = 'full',
-  grayOnly = true
+  grayOnly = false,
+  autoGrayscale = true
 ): string {
-  const w = baseImg instanceof HTMLImageElement ? baseImg.naturalWidth || baseImg.width : baseImg.width;
-  const h = baseImg instanceof HTMLImageElement ? baseImg.naturalHeight || baseImg.height : baseImg.height;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d', { willReadFrequently: true });
-  if (!ctx) return '';
+  const cached = getSourcePixels(baseImg);
+  if (!cached) return '';
 
-  ctx.clearRect(0, 0, w, h);
-  ctx.drawImage(baseImg, 0, 0);
+  const normHex = hexColor.trim().toLowerCase();
+  const cacheKey = `${cached.id}|${normHex}|${isGlass ? 1 : 0}|${tintMode}|${grayOnly ? 1 : 0}|${autoGrayscale ? 1 : 0}`;
+  const hit = tintDataUrlCache.get(cacheKey);
+  if (hit) return hit;
 
-  const imgData = ctx.getImageData(0, 0, w, h);
-  const data = imgData.data;
-  const [rT, gT, bT] = parseHexRgb(hexColor);
+  const scratch = getScratchCanvas(cached.w, cached.h);
+  if (!scratch) return '';
 
-  // Precompute luminance stats from tintable pixels for crisp shading normalization
-  const lums: number[] = [];
-  for (let i = 0; i < data.length; i += 4) {
-    if (data[i + 3] === 0) continue;
-    const r = data[i];
-    const g = data[i + 1];
-    const b = data[i + 2];
-    if (grayOnly && tintMode !== 'ore-veins' && !isGrayscalePixel(r, g, b)) continue;
-    lums.push((r * 77 + g * 150 + b * 29) >> 8);
-  }
-  const sortedLums = lums.length > 0 ? [...lums].sort((a, b) => a - b) : [180];
-  const medianLum = sortedLums[Math.floor(sortedLums.length * 0.5)] || 128;
-  const peakLum = Math.max(175, sortedLums[Math.floor(sortedLums.length * 0.92)] || 215);
+  const { w, h, rgba, medianLum, peakLum, minLum } = cached;
+  const out = new ImageData(new Uint8ClampedArray(rgba), w, h);
+  const data = out.data;
+  const [rT, gT, bT] = parseHexRgb(normHex);
+  const lumSpan = Math.max(45, peakLum - minLum);
 
-  const applyTint = (idx: number, lum: number, minScale = 0) => {
-    const shade = Math.max(minScale, Math.min(1.12, lum / peakLum));
+  const applyTint = (idx: number, lum: number, minScale = 0.22) => {
+    // When autoGrayscale is ON, normalize contrast so even dark colored bases (like dark oak/green leaves)
+    // recolor cleanly and brightly to the user's exact picked color.
+    const shade = autoGrayscale
+      ? Math.max(minScale, Math.min(1.06, ((lum - minLum) / lumSpan) * (1.0 - minScale) + minScale))
+      : Math.max(minScale, Math.min(1.12, lum / peakLum));
     data[idx] = Math.min(255, Math.round(rT * shade));
     data[idx + 1] = Math.min(255, Math.round(gT * shade));
     data[idx + 2] = Math.min(255, Math.round(bT * shade));
@@ -715,7 +852,6 @@ export function vibrantTintToDataUrl(
     const isGray = isGrayscalePixel(r, g, b);
 
     if (tintMode === 'barrel-top') {
-      // Preserve wooden outer rim & any non-gray pixel; only tint gray/fruit interior
       const rimThickness = Math.max(1, Math.floor(Math.min(w, h) / 10));
       const isOuterBorder =
         px < rimThickness ||
@@ -739,12 +875,11 @@ export function vibrantTintToDataUrl(
     }
 
     if (tintMode === 'grass-side') {
-      // Preserve warm brown dirt & any non-gray pixels while tinting ONLY gray grass overhang
       const isWarmDirt = r > b + 12 && r >= g - 3;
       if ((grayOnly && !isGray) || (isWarmDirt && py >= Math.max(1, Math.floor(h * 0.12)))) {
         continue;
       }
-      applyTint(i, lum, 0.35);
+      applyTint(i, lum, 0.36);
       continue;
     }
 
@@ -752,11 +887,10 @@ export function vibrantTintToDataUrl(
       const sat = Math.max(r, g, b) - Math.min(r, g, b);
       const isOreCrystal = sat > 22 || Math.abs(lum - medianLum) > 26;
       if (!isOreCrystal) {
-        // Keep natural stone background neutral gray untouched
         continue;
       }
-      // Normalize crystal brightness so even dark coal spots recolor vividly as gold/diamond/emerald
-      const veinLum = lum < medianLum - 26 ? Math.min(245, 165 + (medianLum - lum)) : Math.max(165, lum);
+      const veinLum =
+        lum < medianLum - 26 ? Math.min(245, 165 + (medianLum - lum)) : Math.max(165, lum);
       const shade = Math.max(0.65, Math.min(1.08, veinLum / 215));
       data[i] = Math.min(255, Math.round(rT * shade));
       data[i + 1] = Math.min(255, Math.round(gT * shade));
@@ -764,32 +898,43 @@ export function vibrantTintToDataUrl(
       continue;
     }
 
-    // Standard mode: if grayOnly is enabled, ONLY tint gray/desaturated ("dhusor") pixels!
-    if (grayOnly && !isGray) {
+    if (grayOnly && !autoGrayscale && !isGray) {
+      continue;
+    }
+    if (grayOnly && autoGrayscale && !isGray && tintMode === 'full') {
+      // Even when user explicitly enables grayOnly, preserve intentionally colored pixels
       continue;
     }
 
-    applyTint(i, lum, 0.16);
+    applyTint(i, lum, isGlass ? 0.45 : 0.22);
     if (isGlass) {
       data[i + 3] = a;
     }
   }
 
-  ctx.putImageData(imgData, 0, 0);
-  return canvas.toDataURL('image/png');
+  scratch.ctx.putImageData(out, 0, 0);
+  const url = scratch.canvas.toDataURL('image/png');
+  setLruTint(cacheKey, url);
+  return url;
 }
 
 export function sourceToDataUrl(src: LoadedTextureSource): string {
+  const cached = getSourcePixels(src);
+  if (cached?.rawDataUrl) return cached.rawDataUrl;
+  let url = '';
   if (src instanceof HTMLCanvasElement) {
-    return src.toDataURL('image/png');
+    url = src.toDataURL('image/png');
+  } else {
+    const w = src.naturalWidth || src.width;
+    const h = src.naturalHeight || src.height;
+    const scratch = getScratchCanvas(w, h);
+    if (!scratch) return '';
+    scratch.ctx.clearRect(0, 0, w, h);
+    scratch.ctx.drawImage(src, 0, 0);
+    url = scratch.canvas.toDataURL('image/png');
   }
-  const canvas = document.createElement('canvas');
-  canvas.width = src.naturalWidth || src.width;
-  canvas.height = src.naturalHeight || src.height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  ctx.drawImage(src, 0, 0);
-  return canvas.toDataURL('image/png');
+  if (cached) cached.rawDataUrl = url;
+  return url;
 }
 
 function makeCanvas(draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement {
@@ -802,9 +947,8 @@ function makeCanvas(draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasEl
 }
 
 /**
- * Generates crisp procedural 16x16 starter pixel-art textures for Bloxd base families
- * and essential multi-face standalone blocks so creators can immediately build & test
- * a full texture pack without manually uploading 25 files first.
+ * Generates pure neutral grayscale ("ধূসর") 16x16 starter pixel-art bases
+ * plus essential multi-face standalone blocks so every color picker works vibrantly right away.
  */
 export function createStarterDemoPackInputs(): {
   barrelImages: { side: HTMLCanvasElement; top: HTMLCanvasElement; bottom: HTMLCanvasElement };
@@ -830,7 +974,12 @@ export function createStarterDemoPackInputs(): {
   const planks = makeCanvas((ctx) =>
     fillNoise(ctx, ['#d4d4d8', '#e4e4e7', '#cbd5e1', '#f4f4f5'], (x, y) => {
       if (y % 4 === 0) return '#71717a';
-      if ((y < 4 && x === 7) || (y >= 4 && y < 8 && x === 13) || (y >= 8 && y < 12 && x === 3) || (y >= 12 && x === 10)) {
+      if (
+        (y < 4 && x === 7) ||
+        (y >= 4 && y < 8 && x === 13) ||
+        (y >= 8 && y < 12 && x === 3) ||
+        (y >= 12 && x === 10)
+      ) {
         return '#8c8c96';
       }
       return null;
@@ -838,28 +987,23 @@ export function createStarterDemoPackInputs(): {
   );
 
   const logs = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#a3a3a3', '#d4d4d4', '#737373'], (x, y) => {
-      if (x % 3 === 0 && (x + y) % 5 !== 0) return '#525252';
+    fillNoise(ctx, ['#a3a3a3', '#d4d4d4', '#858585'], (x, y) => {
+      if (x % 3 === 0 && (x + y) % 5 !== 0) return '#5c5c5c';
       if (x === 5 || x === 11) return '#e5e5e5';
       return null;
     })
   );
 
-  const logTops = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#e5e5e5', '#d4d4d4', '#f5f5f5'], (x, y) => {
-      const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
-      if (d > 6.6) return '#525252';
-      if (Math.abs(d - 4.5) < 0.6 || Math.abs(d - 2.0) < 0.6) return '#a3a3a3';
-      return null;
-    })
-  );
-
   const strippedLogs = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#e5e5e5', '#f5f5f5', '#d4d4d4'], (x, y) => (x % 4 === 0 && y % 2 === 0 ? '#a3a3a3' : null))
+    fillNoise(ctx, ['#e5e5e5', '#f5f5f5', '#d4d4d4'], (x, y) =>
+      x % 4 === 0 && y % 2 === 0 ? '#a3a3a3' : null
+    )
   );
 
   const leaves = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#e5e5e5', '#d4d4d4', '#a3a3a3'], (x, y) => ((x * 3 + y * 5) % 7 === 0 ? 'TRANSPARENT' : null))
+    fillNoise(ctx, ['#e5e5e5', '#d4d4d4', '#b0b0b0'], (x, y) =>
+      (x * 3 + y * 5) % 7 === 0 ? 'TRANSPARENT' : null
+    )
   );
 
   const wool = makeCanvas((ctx) =>
@@ -892,7 +1036,8 @@ export function createStarterDemoPackInputs(): {
   const patternedGlass = makeCanvas((ctx) => {
     for (let y = 0; y < 16; y++) {
       for (let x = 0; x < 16; x++) {
-        const frame = x === 0 || y === 0 || x === 15 || y === 15 || Math.abs(x - y) === 0 || x + y === 15;
+        const frame =
+          x === 0 || y === 0 || x === 15 || y === 15 || Math.abs(x - y) === 0 || x + y === 15;
         ctx.fillStyle = frame ? 'rgba(248,250,252,0.88)' : 'rgba(226,232,240,0.22)';
         ctx.fillRect(x, y, 1, 1);
       }
@@ -914,7 +1059,10 @@ export function createStarterDemoPackInputs(): {
   const chalkBricks = makeCanvas((ctx) =>
     fillNoise(ctx, ['#f8fafc', '#f1f5f9', '#e2e8f0'], (x, y) => {
       if (y % 4 === 0) return '#94a3b8';
-      if ((Math.floor(y / 4) % 2 === 0 && x % 8 === 0) || (Math.floor(y / 4) % 2 === 1 && (x + 4) % 8 === 0)) {
+      if (
+        (Math.floor(y / 4) % 2 === 0 && x % 8 === 0) ||
+        (Math.floor(y / 4) % 2 === 1 && (x + 4) % 8 === 0)
+      ) {
         return '#94a3b8';
       }
       return null;
@@ -951,14 +1099,16 @@ export function createStarterDemoPackInputs(): {
   const engravedStone = makeCanvas((ctx) =>
     fillNoise(ctx, ['#bfbfbf', '#d4d4d4', '#a3a3a3'], (x, y) => {
       const outer = x === 1 || y === 1 || x === 14 || y === 14;
-      const inner = (x === 4 || x === 11) && y >= 4 && y <= 11 || (y === 4 || y === 11) && x >= 4 && x <= 11;
+      const inner =
+        ((x === 4 || x === 11) && y >= 4 && y <= 11) ||
+        ((y === 4 || y === 11) && x >= 4 && x <= 11);
       return outer || inner ? '#525252' : null;
     })
   );
 
   const messyStone = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#a3a3a3', '#d4d4d4', '#737373', '#e5e5e5'], (x, y) =>
-      (x + y * 2) % 6 === 0 ? '#525252' : null
+    fillNoise(ctx, ['#a3a3a3', '#d4d4d4', '#858585', '#e5e5e5'], (x, y) =>
+      (x + y * 2) % 6 === 0 ? '#5c5c5c' : null
     )
   );
 
@@ -984,12 +1134,23 @@ export function createStarterDemoPackInputs(): {
 
   const coarseDirt = makeCanvas((ctx) =>
     fillNoise(ctx, ['#824f23', '#6e401a', '#965d2e'], (x, y) => {
-      if ((x === 3 && y === 4) || (x === 11 && y === 3) || (x === 6 && y === 11) || (x === 13 && y === 13)) {
+      if (
+        (x === 3 && y === 4) ||
+        (x === 11 && y === 3) ||
+        (x === 6 && y === 11) ||
+        (x === 13 && y === 13)
+      ) {
         return '#94a3b8';
       }
       if ((x === 4 && y === 4) || (x === 7 && y === 11)) return '#64748b';
       return null;
     })
+  );
+
+  const rockyDirt = makeCanvas((ctx) =>
+    fillNoise(ctx, ['#854f22', '#6e401a', '#94a3b8'], (x, y) =>
+      (x * 3 + y * 5) % 9 === 0 ? '#64748b' : null
+    )
   );
 
   const farmland = makeCanvas((ctx) =>
@@ -1010,36 +1171,8 @@ export function createStarterDemoPackInputs(): {
     )
   );
 
-  const podzolSide = makeCanvas((ctx) => {
-    for (let y = 0; y < 16; y++) {
-      for (let x = 0; x < 16; x++) {
-        const overhang = x % 3 === 0 ? 4 : 3;
-        if (y < overhang) {
-          ctx.fillStyle = (x + y) % 2 === 0 ? '#9a4f1b' : '#7c3f14';
-        } else {
-          ctx.fillStyle = (x * 5 + y * 7) % 3 === 0 ? '#75441b' : '#8d5524';
-        }
-        ctx.fillRect(x, y, 1, 1);
-      }
-    }
-  });
-
-  const snowyGrassSide = makeCanvas((ctx) => {
-    for (let y = 0; y < 16; y++) {
-      for (let x = 0; x < 16; x++) {
-        const overhang = x % 3 === 0 ? 5 : 4;
-        if (y < overhang) {
-          ctx.fillStyle = (x + y) % 2 === 0 ? '#f8fafc' : '#e0f2fe';
-        } else {
-          ctx.fillStyle = (x * 5 + y * 7) % 3 === 0 ? '#75441b' : '#8d5524';
-        }
-        ctx.fillRect(x, y, 1, 1);
-      }
-    }
-  });
-
   const grassTop = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#d4d4d4', '#e5e5e5', '#a3a3a3', '#f5f5f5'])
+    fillNoise(ctx, ['#d4d4d4', '#e5e5e5', '#b5b5b5', '#f5f5f5'])
   );
 
   const grassSide = makeCanvas((ctx) => {
@@ -1056,9 +1189,7 @@ export function createStarterDemoPackInputs(): {
     }
   });
 
-  const sand = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#f1f5f9', '#e2e8f0', '#cbd5e1'])
-  );
+  const sand = makeCanvas((ctx) => fillNoise(ctx, ['#f1f5f9', '#e2e8f0', '#cbd5e1']));
 
   const sandstone = makeCanvas((ctx) =>
     fillNoise(ctx, ['#e2e8f0', '#cbd5e1', '#f1f5f9'], (_x, y) =>
@@ -1080,28 +1211,28 @@ export function createStarterDemoPackInputs(): {
     )
   );
 
-  const snow = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#ffffff', '#f8fafc', '#e2e8f0'])
-  );
+  const snow = makeCanvas((ctx) => fillNoise(ctx, ['#ffffff', '#f8fafc', '#e2e8f0']));
 
   const barrelSide = makeCanvas((ctx) =>
     fillNoise(ctx, ['#9a602e', '#854d0e', '#a16207'], (x, y) => {
-      if (y === 3 || y === 12) return '#475569'; // iron hoops
-      if (x % 4 === 0) return '#5c3416'; // wooden staves
+      if (y === 3 || y === 12) return '#475569';
+      if (x % 4 === 0) return '#5c3416';
       return null;
     })
   );
 
   const barrelTop = makeCanvas((ctx) =>
     fillNoise(ctx, ['#e2e8f0', '#f8fafc', '#cbd5e1'], (x, y) => {
-      if (x === 0 || y === 0 || x === 15 || y === 15) return '#6b4220'; // natural wooden outer rim
+      if (x === 0 || y === 0 || x === 15 || y === 15) return '#6b4220';
       if (x >= 3 && x <= 12 && y >= 3 && y <= 12 && (x + y) % 3 === 0) return '#ffffff';
       return null;
     })
   );
 
   const barrelBottom = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#854d0e', '#78350f', '#92400e'], (_x, y) => (y % 4 === 0 ? '#451a03' : null))
+    fillNoise(ctx, ['#854d0e', '#78350f', '#92400e'], (_x, y) =>
+      y % 4 === 0 ? '#451a03' : null
+    )
   );
 
   const breadTop = makeCanvas((ctx) =>
@@ -1144,7 +1275,6 @@ export function createStarterDemoPackInputs(): {
     )
   );
 
-  // Crafting Table faces
   const craftingTop = makeCanvas((ctx) => {
     ctx.fillStyle = '#92400e';
     ctx.fillRect(0, 0, 16, 16);
@@ -1167,34 +1297,16 @@ export function createStarterDemoPackInputs(): {
     ctx.fillRect(10, 5, 2, 6);
   });
 
-  const craftingFront = makeCanvas((ctx) => {
-    ctx.fillStyle = '#a16207';
-    ctx.fillRect(0, 0, 16, 16);
-    ctx.fillStyle = '#451a03';
-    ctx.fillRect(0, 0, 16, 3);
-    ctx.fillStyle = '#e2e8f0';
-    ctx.fillRect(4, 5, 8, 6);
-    ctx.fillStyle = '#78350f';
-    ctx.fillRect(5, 6, 6, 4);
-  });
-
-  const craftingBottom = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#9a602e', '#78350f', '#854d0e'], (_x, y) => (y % 4 === 0 ? '#451a03' : null))
-  );
-
-  // Furnace faces
   const furnaceSide = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#64748b', '#475569', '#94a3b8'], (_x, y) => (y === 0 || y === 8 || y === 15 ? '#334155' : null))
+    fillNoise(ctx, ['#64748b', '#475569', '#94a3b8'], (_x, y) =>
+      y === 0 || y === 8 || y === 15 ? '#334155' : null
+    )
   );
 
   const furnaceTop = makeCanvas((ctx) =>
     fillNoise(ctx, ['#64748b', '#94a3b8', '#475569'], (x, y) =>
       x === 0 || y === 0 || x === 15 || y === 15 ? '#334155' : null
     )
-  );
-
-  const furnaceBottom = makeCanvas((ctx) =>
-    fillNoise(ctx, ['#475569', '#334155', '#64748b'])
   );
 
   const furnaceFront = makeCanvas((ctx) => {
@@ -1208,23 +1320,13 @@ export function createStarterDemoPackInputs(): {
     ctx.fillRect(4, 10, 8, 4);
   });
 
-  const furnaceFrontOn = makeCanvas((ctx) => {
-    ctx.fillStyle = '#64748b';
-    ctx.fillRect(0, 0, 16, 16);
-    ctx.fillStyle = '#334155';
-    ctx.fillRect(2, 2, 12, 4);
-    ctx.fillRect(3, 9, 10, 5);
-    ctx.fillStyle = '#f97316';
-    ctx.fillRect(3, 3, 10, 2);
-    ctx.fillRect(4, 10, 8, 4);
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(5, 11, 6, 2);
-  });
-
   const brick = makeCanvas((ctx) =>
     fillNoise(ctx, ['#b91c1c', '#991b1b', '#dc2626'], (x, y) => {
       if (y % 4 === 0) return '#e2e8f0';
-      if ((Math.floor(y / 4) % 2 === 0 && x % 8 === 0) || (Math.floor(y / 4) % 2 === 1 && (x + 4) % 8 === 0)) {
+      if (
+        (Math.floor(y / 4) % 2 === 0 && x % 8 === 0) ||
+        (Math.floor(y / 4) % 2 === 1 && (x + 4) % 8 === 0)
+      ) {
         return '#e2e8f0';
       }
       return null;
@@ -1240,9 +1342,7 @@ export function createStarterDemoPackInputs(): {
     baseImages: {
       planks,
       logs,
-      log_tops: logTops,
       stripped_logs: strippedLogs,
-      stripped_log_tops: logTops,
       leaves,
       wool,
       concrete,
@@ -1271,11 +1371,10 @@ export function createStarterDemoPackInputs(): {
     standaloneImages: {
       'dirt.png': dirt,
       'coarse_dirt.png': coarseDirt,
+      'rocky_dirt.png': rockyDirt,
       'farmland.png': farmland,
       'fertilised_soil.png': fertilisedSoil,
       'podzol_top.png': podzolTop,
-      'podzol_side.png': podzolSide,
-      'snowy_grass_side.png': snowyGrassSide,
       'bread_block_top.png': breadTop,
       'bread_block_side.png': breadSide,
       'bread_block_front.png': breadSide,
@@ -1287,13 +1386,9 @@ export function createStarterDemoPackInputs(): {
       'ice.png': ice,
       'crafting_table_top.png': craftingTop,
       'crafting_table_side.png': craftingSide,
-      'crafting_table_front.png': craftingFront,
-      'crafting_table_bottom.png': craftingBottom,
       'furnace_front.png': furnaceFront,
-      'furnace_front_on.png': furnaceFrontOn,
       'furnace_side.png': furnaceSide,
       'furnace_top.png': furnaceTop,
-      'furnace_bottom.png': furnaceBottom,
       'brick.png': brick,
     },
   };
@@ -1309,11 +1404,12 @@ export interface GeneratePackOptions {
   foodStates: Array<{ checked: boolean; color: string }>;
   keepBarrelBodyUntinted?: boolean;
   grayOnlyTint?: boolean;
+  autoGrayscaleBase?: boolean;
   baseImages: Record<string, LoadedTextureSource | undefined>;
   baseColorOverrides?: Record<string, string | undefined>;
   variantStates: Record<string, Array<{ checked: boolean; color: string }>>;
   standaloneImages: Record<string, LoadedTextureSource | undefined>;
-  autoCopyLogTopIfMissing: boolean;
+  autoCopyLogTopIfMissing?: boolean;
   onProgress?: (percent: number, label: string) => void;
 }
 
@@ -1332,21 +1428,19 @@ export interface GeneratePackResult {
   textureMap: Record<string, string>;
 }
 
-const SHOWCASE_3D_BASE_OVERRIDES: Record<string, string[]> = {
+// Only generate these textures during live 3D preview to keep color dragging instant (60 FPS)
+const LIVE_3D_BASE_FILES: Record<string, string[]> = {
   planks: ['planks_maple.png', 'planks_pine.png', 'planks_cherry.png'],
-  logs: ['log_maple.png', 'log_pine.png', 'log_cherry.png'],
-  log_tops: ['log_maple_top.png', 'log_pine_top.png', 'log_cherry_top.png'],
-  leaves: ['leaves_maple.png', 'leaves_cherry.png', 'leaves_pine.png'],
-  glass: ['glass.png', 'glass_cyan.png'],
-  stone: ['stone.png', 'stone_andesite.png'],
-  stonebrick: ['stonebrick.png', 'andesite_brick.png'],
-  ores: ['coal_ore.png', 'diamond_ore.png', 'emerald_ore.png'],
-  mineral_blocks: ['iron_block.png', 'gold_block.png', 'diamond_block.png', 'emerald_block.png'],
-  grass: ['grass_top.png', 'pine_grass.png', 'spectral_grass.png'],
-  grass_side: ['grass_side.png', 'pine_grass_side.png'],
-  sand: ['sand.png', 'red_sand.png'],
-  sandstone: ['sandstone.png'],
-  snow: ['snow.png', 'packed_snow.png'],
+  logs: ['log_maple.png'],
+  leaves: ['leaves_maple.png', 'leaves_maple_fruity.png'],
+  glass: ['glass.png'],
+  stone: ['stone.png'],
+  stonebrick: ['stonebrick.png'],
+  ores: ['diamond_ore.png'],
+  mineral_blocks: ['diamond_block.png'],
+  grass: ['grass_top.png', 'pine_grass.png'],
+  grass_side: ['grass_block_side.png', 'grass_side.png', 'pine_grass_block_side.png'],
+  sand: ['sand.png'],
 };
 
 export function buildLivePreviewTextureMap(options: {
@@ -1354,95 +1448,106 @@ export function buildLivePreviewTextureMap(options: {
   foodStates: GeneratePackOptions['foodStates'];
   keepBarrelBodyUntinted?: boolean;
   grayOnlyTint?: boolean;
+  autoGrayscaleBase?: boolean;
   baseImages: GeneratePackOptions['baseImages'];
   baseColorOverrides?: Record<string, string | undefined>;
   variantStates: GeneratePackOptions['variantStates'];
   standaloneImages: GeneratePackOptions['standaloneImages'];
-  autoCopyLogTopIfMissing: boolean;
 }): Record<string, string> {
   const map: Record<string, string> = {};
   const {
     barrelImages,
     foodStates,
     keepBarrelBodyUntinted = true,
-    grayOnlyTint = true,
+    grayOnlyTint = false,
+    autoGrayscaleBase = true,
     baseImages,
     baseColorOverrides = {},
     variantStates,
     standaloneImages,
-    autoCopyLogTopIfMissing,
   } = options;
 
-  // Barrels (natural untinted wooden side & bottom by default; only top fruit gets tinted)
+  // Only Apple Barrel is shown in the 3D scene
   const bSide = barrelImages.side || null;
   const bTop = barrelImages.top || barrelImages.side || null;
   const bBottom = barrelImages.bottom || barrelImages.side || null;
-  const untintedSideUrl = bSide ? sourceToDataUrl(bSide) : null;
-  const untintedBottomUrl = bBottom ? sourceToDataUrl(bBottom) : null;
-
-  FOOD_BARREL_ITEMS.forEach((item, idx) => {
-    const st = foodStates[idx] || { checked: true, color: item.color };
-    if (!st.checked) return;
+  const appleIdx = FOOD_BARREL_ITEMS.findIndex((i) => i.prefix === 'apple_block');
+  const appleSt = foodStates[appleIdx] || { checked: true, color: '#ef4444' };
+  if (appleSt.checked) {
     if (bTop) {
-      map[`${item.prefix}_top.png`] = vibrantTintToDataUrl(
+      map['apple_block_top.png'] = vibrantTintToDataUrl(
         bTop,
-        st.color,
+        appleSt.color,
         false,
         keepBarrelBodyUntinted ? 'barrel-top' : 'full',
-        grayOnlyTint
+        grayOnlyTint,
+        false
       );
     }
     if (bSide) {
-      map[`${item.prefix}_side.png`] = keepBarrelBodyUntinted
-        ? untintedSideUrl!
-        : vibrantTintToDataUrl(bSide, st.color, false, 'full', grayOnlyTint);
+      map['apple_block_side.png'] = keepBarrelBodyUntinted
+        ? sourceToDataUrl(bSide)
+        : vibrantTintToDataUrl(bSide, appleSt.color, false, 'full', grayOnlyTint, false);
     }
     if (bBottom) {
-      map[`${item.prefix}_bottom.png`] = keepBarrelBodyUntinted
-        ? untintedBottomUrl!
-        : vibrantTintToDataUrl(bBottom, st.color, false, 'full', grayOnlyTint);
+      map['apple_block_bottom.png'] = keepBarrelBodyUntinted
+        ? sourceToDataUrl(bBottom)
+        : vibrantTintToDataUrl(bBottom, appleSt.color, false, 'full', grayOnlyTint, false);
     }
-  });
+  }
 
-  // Key base families & showcase variants
-  const hasExplicitLogTopBase = Boolean(baseImages['log_tops']);
-  const hasExplicitStrippedTopBase = Boolean(baseImages['stripped_log_tops']);
   for (const cfg of BASE_CONFIGS) {
+    const wantedFiles = LIVE_3D_BASE_FILES[cfg.id];
+    if (!wantedFiles) continue;
     const baseImg = baseImages[cfg.id];
     if (!baseImg) continue;
     const states = variantStates[cfg.id] || [];
-    const wantedFiles = SHOWCASE_3D_BASE_OVERRIDES[cfg.id];
     const overrideColor = baseColorOverrides[cfg.id];
-    const baseUrl = overrideColor
-      ? vibrantTintToDataUrl(baseImg, overrideColor, !!cfg.isGlass, cfg.tintMode || 'full', grayOnlyTint)
-      : sourceToDataUrl(baseImg);
-
-    map[cfg.targetFile] = baseUrl;
-    if (cfg.isStrippedLog && !hasExplicitStrippedTopBase && autoCopyLogTopIfMissing) {
-      map[cfg.targetFile.replace('.png', '_top.png')] = baseUrl;
-    } else if (cfg.isLog && !hasExplicitLogTopBase && autoCopyLogTopIfMissing) {
-      map[cfg.targetFile.replace('.png', '_top.png')] = baseUrl;
-    }
+    const isSpecialPreserve = cfg.tintMode === 'ore-veins' || cfg.tintMode === 'grass-side';
 
     cfg.variants.forEach((v, idx) => {
-      if (wantedFiles && !wantedFiles.includes(v.file)) return;
+      if (!wantedFiles.includes(v.file)) return;
       const st = states[idx] || { checked: true, color: v.color };
       if (!st.checked) return;
-      const tinted = vibrantTintToDataUrl(baseImg, st.color, !!cfg.isGlass, cfg.tintMode || 'full', grayOnlyTint);
-      map[v.file] = tinted;
-      if (cfg.isStrippedLog && !hasExplicitStrippedTopBase && autoCopyLogTopIfMissing) {
-        map[v.file.replace('.png', '_top.png')] = tinted;
-      } else if (cfg.isLog && !hasExplicitLogTopBase && autoCopyLogTopIfMissing) {
-        map[v.file.replace('.png', '_top.png')] = tinted;
-      }
+      const colorToUse = overrideColor && idx === 0 ? overrideColor : st.color;
+      map[v.file] = vibrantTintToDataUrl(
+        baseImg,
+        colorToUse,
+        !!cfg.isGlass,
+        cfg.tintMode || 'full',
+        grayOnlyTint,
+        autoGrayscaleBase && !isSpecialPreserve
+      );
     });
   }
 
-  // Standalone faces (Crafting Table, Furnace, Chests, Dirt, Farmland, Bread, Brick, etc.)
-  for (const blk of STANDALONE_BLOCKS) {
-    const src = standaloneImages[blk.file];
+  // Only standalone faces used in 3D preview
+  const showcaseStandalone = [
+    'dirt.png',
+    'crafting_table_top.png',
+    'crafting_table_side.png',
+    'furnace_front.png',
+    'furnace_side.png',
+    'furnace_top.png',
+    'chest_front.png',
+    'chest_side.png',
+    'chest_top.png',
+    'chest_back.png',
+    'moonstone_chest_front.png',
+    'moonstone_chest_side.png',
+    'moonstone_chest_top.png',
+    'moonstone_chest_bottom.png',
+    'moonstone_chest_back.png',
+    'bread_block_top.png',
+    'bread_block_side.png',
+    'bread_block_front.png',
+    'bread_block_back.png',
+    'bread_block_bottom.png',
+  ];
+  for (const file of showcaseStandalone) {
+    const src = standaloneImages[file];
     if (src) {
-      map[blk.file] = sourceToDataUrl(src);
+      map[file] = sourceToDataUrl(src);
     }
   }
 
@@ -1487,6 +1592,7 @@ export async function loadOfficialBloxdDefaultInputs(): Promise<{
     bottom: 'apple_block_side.png',
   };
 
+  // All verified to exist inside /public/assets/bloxd/default/
   const baseFileMap: Record<string, string> = {
     planks: 'planks_maple.png',
     logs: 'log_maple.png',
@@ -1500,7 +1606,7 @@ export async function loadOfficialBloxdDefaultInputs(): Promise<{
     ores: 'coal_ore.png',
     mineral_blocks: 'iron_block.png',
     grass: 'grass_top.png',
-    grass_side: 'grass_side.png',
+    grass_side: 'grass_block_side.png',
     sand: 'sand.png',
     sandstone: 'sandstone_normal.png',
     sandstone_brick: 'sandstone_brick.png',
@@ -1519,7 +1625,7 @@ export async function loadOfficialBloxdDefaultInputs(): Promise<{
     'stonebrick_cracked.png',
     'snowy_messy_stone.png',
     'snowy_messy_stone_side.png',
-    'mossy_cobblestone.png',
+    'cobblestone_mossy.png',
     'chiseled_sandstone.png',
     'ice.png',
     'crafting_table_top.png',
@@ -1563,8 +1669,7 @@ export async function loadOfficialBloxdDefaultInputs(): Promise<{
       const url = `${basePath}/${file}`;
       const img = await loadImageFromUrl(url);
       if (!img) return null;
-      const targetKey = file === 'mossy_cobblestone.png' ? 'cobblestone_mossy.png' : file;
-      return [targetKey, { img, url: sourceToDataUrl(img), label: `Default2 ${file}` }] as const;
+      return [file, { img, url: sourceToDataUrl(img), label: `Default2 ${file}` }] as const;
     })
   );
 
@@ -1581,12 +1686,11 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
     barrelImages,
     foodStates,
     keepBarrelBodyUntinted = true,
-    grayOnlyTint = true,
+    grayOnlyTint = false,
+    autoGrayscaleBase = true,
     baseImages,
-    baseColorOverrides = {},
     variantStates,
     standaloneImages,
-    autoCopyLogTopIfMissing,
     onProgress,
   } = options;
 
@@ -1604,13 +1708,13 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
     writtenPaths.add(cleanPath.toLowerCase());
     textureMap[fileName.toLowerCase()] = dataUrl;
     generatedCount++;
-    if (previewEntries.length < 64) {
+    if (previewEntries.length < 72) {
       previewEntries.push({ path: cleanPath, fileName, dataUrl });
     }
   };
 
   let totalTasks = STANDALONE_BLOCKS.length + FOOD_BARREL_ITEMS.length;
-  BASE_CONFIGS.forEach((c) => (totalTasks += 1 + c.variants.length));
+  BASE_CONFIGS.forEach((c) => (totalTasks += c.variants.length));
   let completed = 0;
 
   const bump = (label: string) => {
@@ -1621,7 +1725,7 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
 
   const yieldThread = () => new Promise((r) => setTimeout(r, 0));
 
-  // 1. Food Barrels (Wooden Side & Bottom kept natural by default; only fruit Top is tinted)
+  // 1. Food Barrels
   const bSide = barrelImages.side || null;
   const bTop = barrelImages.top || barrelImages.side || null;
   const bBottom = barrelImages.bottom || barrelImages.side || null;
@@ -1641,7 +1745,8 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
             state.color,
             false,
             keepBarrelBodyUntinted ? 'barrel-top' : 'full',
-            grayOnlyTint
+            grayOnlyTint,
+            false
           )
         );
       }
@@ -1650,7 +1755,7 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
           `${item.prefix}_side.png`,
           keepBarrelBodyUntinted
             ? untintedSideUrl!
-            : vibrantTintToDataUrl(bSide, state.color, false, 'full', grayOnlyTint)
+            : vibrantTintToDataUrl(bSide, state.color, false, 'full', grayOnlyTint, false)
         );
       }
       if (bBottom) {
@@ -1658,35 +1763,19 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
           `${item.prefix}_bottom.png`,
           keepBarrelBodyUntinted
             ? untintedBottomUrl!
-            : vibrantTintToDataUrl(bBottom, state.color, false, 'full', grayOnlyTint)
+            : vibrantTintToDataUrl(bBottom, state.color, false, 'full', grayOnlyTint, false)
         );
       }
     }
     bump(`Food barrel: ${item.name}`);
-    if (i % 3 === 0) await yieldThread();
+    if (i % 4 === 0) await yieldThread();
   }
 
-  // 2. Base Families & Variants
-  const hasExplicitLogTopBase = Boolean(baseImages['log_tops']);
-  const hasExplicitStrippedTopBase = Boolean(baseImages['stripped_log_tops']);
-
+  // 2. Neutral Grayscale Base Families & All Official Variants
   for (const config of BASE_CONFIGS) {
     const baseImg = baseImages[config.id];
     const states = variantStates[config.id] || [];
-
-    if (baseImg) {
-      const overrideColor = baseColorOverrides[config.id];
-      const baseUrl = overrideColor
-        ? vibrantTintToDataUrl(baseImg, overrideColor, !!config.isGlass, config.tintMode || 'full', grayOnlyTint)
-        : sourceToDataUrl(baseImg);
-      writePngBase64(config.targetFile, baseUrl);
-      if (config.isStrippedLog && !hasExplicitStrippedTopBase && autoCopyLogTopIfMissing) {
-        writePngBase64(config.targetFile.replace('.png', '_top.png'), baseUrl);
-      } else if (config.isLog && !hasExplicitLogTopBase && autoCopyLogTopIfMissing) {
-        writePngBase64(config.targetFile.replace('.png', '_top.png'), baseUrl);
-      }
-    }
-    bump(`Base: ${config.displayName}`);
+    const isSpecialPreserve = config.tintMode === 'ore-veins' || config.tintMode === 'grass-side';
 
     for (let i = 0; i < config.variants.length; i++) {
       const v = config.variants[i];
@@ -1698,17 +1787,13 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
           st.color,
           !!config.isGlass,
           config.tintMode || 'full',
-          grayOnlyTint
+          grayOnlyTint,
+          autoGrayscaleBase && !isSpecialPreserve
         );
         writePngBase64(v.file, tintedUrl);
-        if (config.isStrippedLog && !hasExplicitStrippedTopBase && autoCopyLogTopIfMissing) {
-          writePngBase64(v.file.replace('.png', '_top.png'), tintedUrl);
-        } else if (config.isLog && !hasExplicitLogTopBase && autoCopyLogTopIfMissing) {
-          writePngBase64(v.file.replace('.png', '_top.png'), tintedUrl);
-        }
       }
       bump(`Variant: ${v.name}`);
-      if (i % 5 === 0) await yieldThread();
+      if (i % 6 === 0) await yieldThread();
     }
   }
 
@@ -1720,10 +1805,10 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
       writePngBase64(blk.file, sourceToDataUrl(userSrc));
     }
     bump(`Standalone: ${blk.name}`);
-    if (i % 6 === 0) await yieldThread();
+    if (i % 8 === 0) await yieldThread();
   }
 
-  // 4. Full Fallback ZIP Pass-Through (preserves every untouched texture, item, sky, UI file!)
+  // 4. Full Fallback ZIP Pass-Through
   let fallbackPreservedCount = 0;
   if (fallbackZip) {
     onProgress?.(92, 'Preserving untouched official pack files...');
@@ -1741,7 +1826,7 @@ export async function generateBloxdPackZip(options: GeneratePackOptions): Promis
         writtenPaths.add(targetPath.toLowerCase());
         fallbackPreservedCount++;
       }
-      if (i % 25 === 0) await yieldThread();
+      if (i % 30 === 0) await yieldThread();
     }
   }
 

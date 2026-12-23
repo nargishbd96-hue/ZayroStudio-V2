@@ -83,7 +83,7 @@ export const PostsSection: React.FC<PostsSectionProps> = ({
           imageBase64: imageBase64 || undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not publish post.');
         return;

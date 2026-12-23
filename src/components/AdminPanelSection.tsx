@@ -116,7 +116,7 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
       body: JSON.stringify({ kind, id, decision }),
     });
     if (res.ok) {
-      const updated = await res.json();
+      const updated = await res.json().catch(() => ({}));
       if (kind === 'pack') onPackModerated(updated as ResourcePack);
       else if (kind === 'video') onVideoModerated(updated as StudioVideo);
       else if (kind === 'wiki') onWikiModerated(updated as WikiArticle);
@@ -151,7 +151,7 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
           permissions: { isAdmin, canApprove, canManageRanks, canModerate },
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not create rank.');
         return;

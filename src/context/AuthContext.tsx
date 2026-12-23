@@ -226,6 +226,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return {};
     } catch {
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        throw new Error(
+          `The server is waking up or restarting right now (${res.status}). Please wait 5–10 seconds and tap the button again.`
+        );
+      }
       if (res.status === 404 || text.toLowerCase().includes('page could not be found') || text.trim().startsWith('<')) {
         throw new Error(
           'Backend API (/api) is not running on this host. Zayro Studio requires a Node.js server (Render, Railway, or VPS running "npm start"), not static-only Vercel/Netlify hosting.'
@@ -236,12 +241,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   const loginStudio = useCallback(async (username: string, password: string, name?: string) => {
-    const res = await fetch('/api/auth/login', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
-      body: JSON.stringify({ username, password, name }),
-    });
+    const doReq = () =>
+      fetch('/api/auth/login', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
+        body: JSON.stringify({ username, password, name }),
+      });
+    let res = await doReq();
+    if (res.status === 502 || res.status === 503 || res.status === 504) {
+      await new Promise((r) => setTimeout(r, 1500));
+      res = await doReq();
+    }
     const data = await parseJsonSafe(res);
     if (!res.ok) {
       throw new Error((data.error as string) || 'Login failed.');
@@ -252,12 +263,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const registerStudio = useCallback(
     async (name: string, username: string, password: string, avatarBase64?: string) => {
-      const res = await fetch('/api/auth/register', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
-        body: JSON.stringify({ name, username, password, avatarBase64 }),
-      });
+      const doReq = () =>
+        fetch('/api/auth/register', {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
+          body: JSON.stringify({ name, username, password, avatarBase64 }),
+        });
+      let res = await doReq();
+      if (res.status === 502 || res.status === 503 || res.status === 504) {
+        await new Promise((r) => setTimeout(r, 1800));
+        res = await doReq();
+      }
       const data = await parseJsonSafe(res);
       if (!res.ok) {
         throw new Error((data.error as string) || 'Registration failed.');

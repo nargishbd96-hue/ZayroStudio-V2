@@ -125,9 +125,9 @@ const HELD_ITEM_OPTIONS: { id: BloxdHeldItem; label: string }[] = [
 ];
 
 const QUICK_LOOKUPS = [
+  { label: 'ZayroBangladeshYT', value: 'bloxd.io/player/ZayroBangladeshYT' },
   { label: 'ZayroYT', value: 'bloxd.io/player/ZayroYT' },
   { label: 'Arthur', value: 'bloxd.io/player/Arthur' },
-  { label: 'NotNovaYT', value: 'NotNovaYT' },
   { label: 'Bloxd', value: 'Bloxd' },
 ];
 
@@ -272,7 +272,10 @@ export const BloxdHubSection: React.FC = () => {
   const { studioUser, updateStudioProfile } = useAuth();
   const [activeTool, setActiveTool] = useState<BloxdSubTool>('skin');
 
-  const initialName = studioUser?.name || 'ZayroYT';
+  const isOwnerUser =
+    Boolean(studioUser?.isOwner) ||
+    Boolean(studioUser?.username?.toLowerCase().startsWith('zayrobangladesh'));
+  const initialName = isOwnerUser ? 'ZayroBangladeshYT' : studioUser?.name || 'Arthur';
   const [playerQuery, setPlayerQuery] = useState<string>(`bloxd.io/player/${initialName}`);
   const [fetchingLook, setFetchingLook] = useState<boolean>(false);
   const [fetchedLook, setFetchedLook] = useState<OfficialBloxdLookResponse | null>(null);
@@ -493,32 +496,38 @@ export const BloxdHubSection: React.FC = () => {
     setStatusNotice({ type: 'err', text: msg });
   }, []);
 
-  const handleUploadLocalSkin = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || '');
-      if (!dataUrl) return;
-      const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 24) || 'Custom Skin';
-      setCaptured3dUrl(null);
-      setUse3dInPfp(false);
-      setUse3dInStickers(false);
-      setConfig((prev) => ({
-        ...prev,
-        playerName: prev.playerName || cleanName,
-        customSkinDataUrl: dataUrl,
-        useOfficialSkin: true,
-        officialAttachParts: [],
-      }));
-      setStatusNotice({
-        type: 'ok',
-        text: `Loaded uploaded skin PNG (${file.name}). You can freely edit the display name below.`,
-      });
-    };
-    reader.readAsDataURL(file);
-  }, []);
+  const handleUploadLocalSkin = useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const file = e.target.files?.[0];
+      e.target.value = '';
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || '');
+        if (!dataUrl) return;
+        const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 24) || 'Custom Skin';
+        const nextName = config.playerName.trim() || cleanName;
+        setCaptured3dUrl(null);
+        setUse3dInPfp(false);
+        setUse3dInStickers(false);
+        setConfig((prev) => ({
+          ...prev,
+          playerName: prev.playerName.trim() || cleanName,
+          customSkinDataUrl: dataUrl,
+          useOfficialSkin: true,
+          officialAttachParts: [],
+        }));
+        setNametagOpts((n) => ({ ...n, playerName: n.playerName.trim() || nextName }));
+        setPfpBottomName((prev) => prev.trim() || nextName);
+        setStatusNotice({
+          type: 'ok',
+          text: `Loaded uploaded skin PNG (${file.name}). Edit the display name field anytime.`,
+        });
+      };
+      reader.readAsDataURL(file);
+    },
+    [config.playerName]
+  );
 
   // Auto-fetch initial Bloxd player skin once on open
   const didAutoFetchRef = useRef(false);
@@ -964,13 +973,44 @@ export const BloxdHubSection: React.FC = () => {
 
         {statusNotice && (
           <div
-            className={`px-3 py-2 rounded-lg text-xs font-medium border ${
+            className={`px-3 py-2 rounded-lg text-xs font-medium border flex flex-wrap items-center justify-between gap-2 ${
               statusNotice.type === 'ok'
                 ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
                 : 'bg-rose-500/10 border-rose-500/35 text-rose-300'
             }`}
           >
-            {statusNotice.text}
+            <span>{statusNotice.text}</span>
+            {statusNotice.type === 'err' && (
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void fetchRealBloxdPlayer(playerQuery)}
+                  className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-[11px] font-semibold text-rose-100 whitespace-nowrap"
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerQuery('bloxd.io/player/ZayroBangladeshYT');
+                    void fetchRealBloxdPlayer('bloxd.io/player/ZayroBangladeshYT');
+                  }}
+                  className="px-2 py-1 rounded bg-[#080e12] hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-emerald-300 whitespace-nowrap"
+                >
+                  Load ZayroBangladeshYT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerQuery('bloxd.io/player/Arthur');
+                    void fetchRealBloxdPlayer('bloxd.io/player/Arthur');
+                  }}
+                  className="px-2 py-1 rounded bg-[#080e12] hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 whitespace-nowrap"
+                >
+                  Load Arthur
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -1100,8 +1140,8 @@ export const BloxdHubSection: React.FC = () => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
                 <Palette className="w-4 h-4 text-emerald-400 shrink-0" />
-                <h3 className="font-sans text-sm font-bold text-white truncate">
-                  {wardrobeMode === 'wardrobe' ? 'Bloxd Cosmetics Wardrobe' : 'Custom Color Studio'}
+                <h3 className="font-sans text-sm font-bold text-white whitespace-nowrap">
+                  {wardrobeMode === 'wardrobe' ? 'Cosmetics' : 'Custom Colors'}
                 </h3>
               </div>
               <div className="flex items-center p-0.5 rounded-md bg-[#080e12] border border-slate-800 shrink-0">

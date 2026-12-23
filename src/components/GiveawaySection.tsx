@@ -615,7 +615,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
           wheelBackgroundColor: draftBgColor !== '#090e12' ? draftBgColor : undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not create spin wheel.');
         return;
@@ -655,7 +655,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
           wheelBackgroundColor: editBgColor !== '#090e12' ? editBgColor : undefined,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not update wheel background.');
         return;
@@ -677,7 +677,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
       const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/pause`, {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not toggle spin wheel pause.');
         return;
@@ -698,7 +698,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
       const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/spin`, {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not spin wheel.');
         return;
@@ -718,7 +718,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
       const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/end`, {
         method: 'POST',
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not end this spin wheel.');
         return;
@@ -738,7 +738,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
       { method: 'DELETE' }
     );
     if (res.ok) {
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
     }
   };
@@ -757,7 +757,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
           packName: desiredPack,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not join this spin wheel.');
         return;
@@ -797,7 +797,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
         method: 'POST',
         body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setError(data.error || 'Could not add name to wheel.');
         return;
