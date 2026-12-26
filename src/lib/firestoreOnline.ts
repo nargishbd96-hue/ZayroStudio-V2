@@ -1,25 +1,3 @@
-import type { User } from 'firebase/auth';
-import {
-  Timestamp,
-  collection,
-  deleteDoc,
-  doc,
-  getDoc,
-  increment,
-  limit,
-  onSnapshot,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-  writeBatch,
-  type Unsubscribe,
-} from 'firebase/firestore';
-import { getDownloadURL, ref as storageRef, uploadBytesResumable } from 'firebase/storage';
-import { db, storage } from '../firebase';
-import { OperationType, handleFirestoreError } from './firestoreError';
 import type {
   ChatGroup,
   ChatMessage,
@@ -39,67 +17,33 @@ import type {
   WikiCategory,
   YouTuberApplication,
 } from '../types';
+import {
+  DEFAULT_AVATAR,
+  DEFAULT_PACK_THUMB,
+  DEFAULT_SYSTEM_RANKS,
+  OFFICIAL_CHAT_ROOM_ID,
+  OWNER_EMAIL,
+  OWNER_USERNAME,
+  STORE_KEYS,
+  ensureLocalStoreSeeded,
+  getMemberById,
+  loadFileFromIndexedDb,
+  makeLocalId,
+  messagesKey,
+  readList,
+  sanitizeHandle,
+  saveFileToIndexedDb,
+  subscribeKey,
+  upsertMember,
+  writeList,
+} from './localStore';
 
-export const OWNER_EMAIL = 'zayrobangladeshyt@gmail.com';
-export const OWNER_USERNAME = 'ZayroBangladeshYT';
-export const OFFICIAL_CHAT_ROOM_ID = 'official-zayro-lounge';
-export const DEFAULT_AVATAR = '/assets/aistudio/zayro_main_avatar_e15aed66.png';
-export const DEFAULT_PACK_THUMB = '/assets/aistudio/zayro_studio_banner_1795684114923_bdf02662.jpg';
+export { OWNER_EMAIL, OWNER_USERNAME, OFFICIAL_CHAT_ROOM_ID, DEFAULT_AVATAR, DEFAULT_PACK_THUMB };
+export const SYSTEM_RANKS: RankDefinition[] = DEFAULT_SYSTEM_RANKS;
+
+export type Unsubscribe = () => void;
 
 const TEN_MINUTES_MS = 10 * 60 * 1000;
-
-export const SYSTEM_RANKS: RankDefinition[] = [
-  {
-    id: 'rank-admin',
-    name: 'Admin',
-    color: 'amber',
-    description: 'Full Zayro Studio moderation and approval controls',
-    isSystem: true,
-    permissions: { isAdmin: true, canApprove: true, canManageRanks: true, canModerate: true },
-  },
-  {
-    id: 'rank-youtuber',
-    name: 'YouTuber',
-    color: 'rose',
-    description: 'Verified Zayro Studio YouTube content creator',
-    isSystem: true,
-    permissions: { isAdmin: false, canApprove: false, canManageRanks: false, canModerate: false },
-  },
-  {
-    id: 'rank-texture-gen',
-    name: 'Texture Generator',
-    color: 'emerald',
-    description: 'Unlocked Auto Texture Gen & BloxdCut creator privileges',
-    isSystem: true,
-    permissions: { isAdmin: false, canApprove: false, canManageRanks: false, canModerate: false },
-  },
-];
-
-export function isSuperOwnerUser(fbUser: User | null): boolean {
-  return Boolean(
-    fbUser && fbUser.emailVerified && fbUser.email?.toLowerCase() === OWNER_EMAIL
-  );
-}
-
-function makeId(prefix: string): string {
-  const rand = Math.random().toString(36).slice(2, 10);
-  return `${prefix}-${Date.now().toString(36)}-${rand}`.replace(/[^a-zA-Z0-9_-]/g, '');
-}
-
-function toIso(val: unknown): string {
-  if (!val) return new Date().toISOString();
-  if (val instanceof Timestamp) return val.toDate().toISOString();
-  if (typeof val === 'string') return val;
-  if (typeof val === 'object' && 'toDate' in val && typeof (val as { toDate: () => Date }).toDate === 'function') {
-    return (val as { toDate: () => Date }).toDate().toISOString();
-  }
-  return new Date().toISOString();
-}
-
-function sanitizeHandle(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_]/g, '').slice(0, 28);
-  return cleaned.length >= 2 ? cleaned : `Player${Math.floor(100 + Math.random() * 900)}`;
-}
 
 export function extractYoutubeId(input: string): string {
   const trimmed = input.trim();
@@ -120,378 +64,32 @@ export function extractYoutubeId(input: string): string {
   return trimmed.slice(0, 11);
 }
 
-function docToPublicUser(id: string, data: Record<string, unknown>): StudioUserPublic {
-  return {
-    id,
-    name: String(data.name || data.username || 'Player'),
-    username: String(data.username || 'Player'),
-    bio: String(data.bio || ''),
-    avatarUrl: String(data.avatarUrl || DEFAULT_AVATAR),
-    isOwner: Boolean(data.isOwner),
-    rankIds: Array.isArray(data.rankIds) ? (data.rankIds as string[]) : [],
-    xp: Number(data.xp) || 0,
-    trophies: Array.isArray(data.trophies) ? (data.trophies as string[]) : [],
-    downloadsCount: Number(data.downloadsCount) || 0,
-    messagesSentCount: Number(data.messagesSentCount) || 0,
-    bestMiniGameScore: Number(data.bestMiniGameScore) || 0,
-    bestMelonScore: Number(data.bestMelonScore) || 0,
-    savedVideoIds: Array.isArray(data.savedVideoIds) ? (data.savedVideoIds as string[]) : [],
-    downloadedPackIds: Array.isArray(data.downloadedPackIds) ? (data.downloadedPackIds as string[]) : [],
-    followerIds: Array.isArray(data.followerIds) ? (data.followerIds as string[]) : [],
-    followingIds: Array.isArray(data.followingIds) ? (data.followingIds as string[]) : [],
-    socialLinks: (data.socialLinks as SocialLinks | undefined) ?? undefined,
-    lastPostAt: typeof data.lastPostAt === 'string' ? data.lastPostAt : undefined,
-    joinDate: typeof data.joinDate === 'string' ? data.joinDate : toIso(data.joinDate),
-  };
-}
-
-function docToPost(id: string, data: Record<string, unknown>): CommunityPost {
-  return {
-    id,
-    authorId: String(data.authorId || ''),
-    authorName: String(data.authorName || 'Player'),
-    authorUsername: String(data.authorUsername || 'Player'),
-    authorAvatarUrl: String(data.authorAvatarUrl || DEFAULT_AVATAR),
-    text: String(data.text || ''),
-    imageUrl: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : undefined,
-    videoUrl: typeof data.videoUrl === 'string' && data.videoUrl ? data.videoUrl : undefined,
-    videoFileName: typeof data.videoFileName === 'string' && data.videoFileName ? data.videoFileName : undefined,
-    likes: Array.isArray(data.likes) ? (data.likes as string[]) : [],
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToChatGroup(id: string, data: Record<string, unknown>): ChatGroup {
-  return {
-    id,
-    name: String(data.name || 'Chat'),
-    description: typeof data.description === 'string' ? data.description : undefined,
-    type: (data.type as ChatGroup['type']) || 'group',
-    isOfficial: Boolean(data.isOfficial),
-    memberIds: Array.isArray(data.memberIds) ? (data.memberIds as string[]) : [],
-    createdBy: String(data.createdBy || ''),
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToChatMessage(id: string, data: Record<string, unknown>): ChatMessage {
-  return {
-    id,
-    roomId: String(data.roomId || ''),
-    uid: String(data.uid || ''),
-    name: String(data.name || data.username || 'Player'),
-    username: String(data.username || 'Player'),
-    avatarUrl: String(data.avatarUrl || DEFAULT_AVATAR),
-    text: String(data.text || ''),
-    imageUrl: typeof data.imageUrl === 'string' && data.imageUrl ? data.imageUrl : undefined,
-    reactions: (data.reactions && typeof data.reactions === 'object'
-      ? (data.reactions as ChatReactionMap)
-      : {}),
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToPack(id: string, data: Record<string, unknown>): ResourcePack & { fileDataUrl?: string } {
-  return {
-    id,
-    type: (data.type as ResourcePack['type']) || 'Texture Pack',
-    title: String(data.title || 'Pack'),
-    description: String(data.description || ''),
-    authorId: String(data.authorId || ''),
-    author: String(data.author || 'Creator'),
-    thumbnailUrl: String(data.thumbnailUrl || DEFAULT_PACK_THUMB),
-    downloadUrl: String(data.downloadUrl || ''),
-    hasFile: Boolean(data.hasFile),
-    fileName: typeof data.fileName === 'string' ? data.fileName : undefined,
-    fileSize: typeof data.fileSize === 'number' ? data.fileSize : undefined,
-    fileDataUrl: typeof data.fileDataUrl === 'string' ? data.fileDataUrl : undefined,
-    codeSnippet: typeof data.codeSnippet === 'string' ? data.codeSnippet : undefined,
-    downloads: Number(data.downloads) || 0,
-    status: (data.status as ResourcePack['status']) || 'approved',
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToVideo(id: string, data: Record<string, unknown>): StudioVideo {
-  return {
-    id,
-    title: String(data.title || 'Video'),
-    category: (data.category as StudioVideo['category']) || 'BedWars',
-    youtubeUrl: String(data.youtubeUrl || ''),
-    youtubeId: String(data.youtubeId || ''),
-    thumbnailUrl: String(data.thumbnailUrl || DEFAULT_PACK_THUMB),
-    duration: String(data.duration || '10:00'),
-    authorId: String(data.authorId || ''),
-    addedBy: String(data.addedBy || 'Creator'),
-    status: (data.status as StudioVideo['status']) || 'approved',
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToWiki(id: string, data: Record<string, unknown>): WikiArticle {
-  return {
-    id,
-    title: String(data.title || 'Guide'),
-    category: (data.category as WikiCategory) || 'Bloxd.io',
-    summary: String(data.summary || ''),
-    content: String(data.content || ''),
-    authorId: String(data.authorId || ''),
-    authorName: String(data.authorName || 'Author'),
-    authorUsername: String(data.authorUsername || 'Author'),
-    status: (data.status as WikiArticle['status']) || 'approved',
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToSpinWheel(id: string, data: Record<string, unknown>): SpinWheelItem {
-  return {
-    id,
-    title: String(data.title || 'Giveaway Wheel'),
-    status: (data.status as SpinWheelItem['status']) || 'open',
-    hostUserId: typeof data.hostUserId === 'string' ? data.hostUserId : undefined,
-    hostUsername: typeof data.hostUsername === 'string' ? data.hostUsername : undefined,
-    wheelBackgroundUrl:
-      typeof data.wheelBackgroundUrl === 'string' ? data.wheelBackgroundUrl : undefined,
-    wheelBackgroundColor:
-      typeof data.wheelBackgroundColor === 'string' ? data.wheelBackgroundColor : undefined,
-    packs: Array.isArray(data.packs) ? (data.packs as string[]) : [],
-    entries: Array.isArray(data.entries) ? (data.entries as SpinWheelItem['entries']) : [],
-    spinSeq: Number(data.spinSeq) || 0,
-    winnerIndex: typeof data.winnerIndex === 'number' ? data.winnerIndex : null,
-    lastWinner:
-      data.lastWinner && typeof data.lastWinner === 'object'
-        ? (data.lastWinner as SpinWheelItem['lastWinner'])
-        : null,
-    createdAt: toIso(data.createdAt),
-    updatedAt: toIso(data.updatedAt),
-  };
-}
-
-function docToNotification(id: string, data: Record<string, unknown>): StudioNotification {
-  return {
-    id,
-    type: (data.type as StudioNotification['type']) || 'system',
-    title: String(data.title || 'Notification'),
-    message: String(data.message || ''),
-    targetKind: data.targetKind as StudioNotification['targetKind'],
-    targetId: typeof data.targetId === 'string' ? data.targetId : undefined,
-    roomId: typeof data.roomId === 'string' ? data.roomId : undefined,
-    senderUserId: typeof data.senderUserId === 'string' ? data.senderUserId : undefined,
-    recipientUserIds: Array.isArray(data.recipientUserIds)
-      ? (data.recipientUserIds as string[])
-      : [],
-    status: data.status as StudioNotification['status'],
-    readBy: Array.isArray(data.readBy) ? (data.readBy as string[]) : [],
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToLeaderboard(id: string, data: Record<string, unknown>): LeaderboardEntry {
-  return {
-    id,
-    uid: String(data.uid || id),
-    username: String(data.username || 'Player'),
-    score: Number(data.score) || 0,
-    diamonds: Number(data.diamonds) || 0,
-    updatedAt: toIso(data.updatedAt),
-  };
-}
-
-function docToYouTuberApp(id: string, data: Record<string, unknown>): YouTuberApplication {
-  return {
-    id,
-    userId: String(data.userId || ''),
-    username: String(data.username || ''),
-    displayName: String(data.displayName || ''),
-    channelUrl: String(data.channelUrl || ''),
-    subscriberCount: Number(data.subscriberCount) || 0,
-    zayroVideoUrl: String(data.zayroVideoUrl || ''),
-    videoViewsCount: Number(data.videoViewsCount) || 0,
-    status: (data.status as YouTuberApplication['status']) || 'pending',
-    createdAt: toIso(data.createdAt),
-  };
-}
-
-function docToTextureGenApp(id: string, data: Record<string, unknown>): TextureGenApplication {
-  return {
-    id,
-    userId: String(data.userId || ''),
-    username: String(data.username || ''),
-    displayName: String(data.displayName || ''),
-    bloxdUsername: String(data.bloxdUsername || ''),
-    gemsAmount: Number(data.gemsAmount) || 0,
-    proofImageUrl: typeof data.proofImageUrl === 'string' ? data.proofImageUrl : undefined,
-    note: typeof data.note === 'string' ? data.note : undefined,
-    status: (data.status as TextureGenApplication['status']) || 'pending',
-    createdAt: toIso(data.createdAt),
-  };
-}
-
 // ============================================================
-// 1. Profiles & Owner Bootstrap
+// 1. Profiles & Follow System (Local Browser Storage)
 // ============================================================
-export async function ensureFirebaseStudioUser(
-  fbUser: User,
-  overrides?: { name?: string; username?: string; avatarUrl?: string }
-): Promise<StudioUserPublic> {
-  const isOwner = isSuperOwnerUser(fbUser);
-  const pubPath = `publicProfiles/${fbUser.uid}`;
-  const privPath = `users/${fbUser.uid}`;
-  const pubRef = doc(db, 'publicProfiles', fbUser.uid);
-  const privRef = doc(db, 'users', fbUser.uid);
-
-  const defaultName =
-    overrides?.name?.trim() ||
-    (isOwner ? 'ZayroYT' : fbUser.displayName?.trim() || fbUser.email?.split('@')[0] || 'Player');
-  const defaultUsername = isOwner
-    ? OWNER_USERNAME
-    : sanitizeHandle(overrides?.username || fbUser.displayName || fbUser.email?.split('@')[0] || 'Player');
-  const defaultAvatar = (overrides?.avatarUrl || fbUser.photoURL || DEFAULT_AVATAR).slice(0, 180000);
-  const nowIso = new Date().toISOString();
-
-  let publicUser: StudioUserPublic;
-
-  try {
-    const pubSnap = await getDoc(pubRef);
-    if (!pubSnap.exists()) {
-      const initialRankIds = isOwner ? ['rank-admin', 'rank-texture-gen'] : [];
-      const pubPayload = {
-        id: fbUser.uid,
-        name: defaultName.slice(0, 60),
-        username: defaultUsername.slice(0, 32),
-        bio: isOwner ? 'Official Creator & Owner of Zayro Studio.' : 'Bloxd.io player & creator.',
-        avatarUrl: defaultAvatar,
-        isOwner,
-        isPublic: true,
-        rankIds: initialRankIds,
-        xp: 50,
-        trophies: ['First Login'],
-        downloadsCount: 0,
-        messagesSentCount: 0,
-        bestMiniGameScore: 0,
-        bestMelonScore: 0,
-        savedVideoIds: [],
-        downloadedPackIds: [],
-        followerIds: [],
-        followingIds: [],
-        joinDate: nowIso,
-        updatedAt: serverTimestamp(),
-      };
-      await setDoc(pubRef, pubPayload);
-      publicUser = docToPublicUser(fbUser.uid, { ...pubPayload, updatedAt: nowIso });
-    } else {
-      publicUser = docToPublicUser(fbUser.uid, pubSnap.data() as Record<string, unknown>);
-      if (isOwner && !publicUser.isOwner) {
-        await updateDoc(pubRef, {
-          isOwner: true,
-          rankIds: Array.from(new Set([...publicUser.rankIds, 'rank-admin', 'rank-texture-gen'])),
-          updatedAt: serverTimestamp(),
-        });
-        publicUser = {
-          ...publicUser,
-          isOwner: true,
-          rankIds: Array.from(new Set([...publicUser.rankIds, 'rank-admin', 'rank-texture-gen'])),
-        };
-      }
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, pubPath);
-  }
-
-  try {
-    const privSnap = await getDoc(privRef);
-    if (!privSnap.exists() && fbUser.emailVerified) {
-      await setDoc(privRef, {
-        uid: fbUser.uid,
-        username: publicUser.username.slice(0, 32),
-        email: (fbUser.email || '').slice(0, 120),
-        bio: publicUser.bio.slice(0, 280),
-        avatarUrl: publicUser.avatarUrl.slice(0, 180000),
-        trophies: publicUser.trophies.slice(0, 20),
-        xp: publicUser.xp,
-        downloadsCount: publicUser.downloadsCount,
-        messagesSentCount: publicUser.messagesSentCount,
-        bestMiniGameScore: publicUser.bestMiniGameScore,
-        savedVideoIds: publicUser.savedVideoIds.slice(0, 50),
-        downloadedPackIds: publicUser.downloadedPackIds.slice(0, 100),
-        joinDate: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, privPath);
-  }
-
-  if (isOwner) {
-    void seedOwnerDefaults(fbUser.uid).catch(() => {});
-  }
-
-  return publicUser;
-}
-
-async function seedOwnerDefaults(ownerUid: string): Promise<void> {
-  // Ensure default system ranks exist
-  for (const rk of SYSTEM_RANKS) {
-    const rRef = doc(db, 'ranks', rk.id);
-    const snap = await getDoc(rRef);
-    if (!snap.exists()) {
-      await setDoc(rRef, { ...rk, isPublic: true });
-    }
-  }
-
-  // Ensure owner marker exists in /admins
-  const adminRef = doc(db, 'admins', ownerUid);
-  const adminSnap = await getDoc(adminRef);
-  if (!adminSnap.exists()) {
-    await setDoc(adminRef, {
-      uid: ownerUid,
-      grantedBy: ownerUid,
-      createdAt: serverTimestamp(),
-    });
-  }
-
-  // Ensure Official Zayro Lounge exists
-  const loungeRef = doc(db, 'chatGroups', OFFICIAL_CHAT_ROOM_ID);
-  const loungeSnap = await getDoc(loungeRef);
-  if (!loungeSnap.exists()) {
-    await setDoc(loungeRef, {
-      id: OFFICIAL_CHAT_ROOM_ID,
-      name: 'Official Zayro Lounge',
-      description: 'Official real-time chat channel for Zayro Studio & Bloxd.io players.',
-      type: 'official',
-      isOfficial: true,
-      memberIds: [ownerUid],
-      createdBy: ownerUid,
-      createdAt: serverTimestamp(),
-    });
-  }
-}
-
 export async function updatePublicProfileIdentity(
   uid: string,
   payload: { name: string; username: string; bio: string; avatarUrl: string; socialLinks?: SocialLinks }
 ): Promise<void> {
-  const path = `publicProfiles/${uid}`;
-  try {
-    const cleanSocial: Record<string, string> = {};
-    if (payload.socialLinks) {
-      for (const [k, v] of Object.entries(payload.socialLinks)) {
-        if (typeof v === 'string' && v.trim()) {
-          cleanSocial[k] = v.trim().slice(0, 200);
-        }
+  ensureLocalStoreSeeded();
+  const existing = getMemberById(uid);
+  if (!existing) return;
+  const cleanSocial: SocialLinks = {};
+  if (payload.socialLinks) {
+    for (const [k, v] of Object.entries(payload.socialLinks)) {
+      if (typeof v === 'string' && v.trim()) {
+        cleanSocial[k as keyof SocialLinks] = v.trim().slice(0, 200);
       }
     }
-    await updateDoc(doc(db, 'publicProfiles', uid), {
-      name: payload.name.trim().slice(0, 60),
-      username: sanitizeHandle(payload.username).slice(0, 32),
-      bio: payload.bio.slice(0, 280),
-      avatarUrl: payload.avatarUrl.slice(0, 180000),
-      socialLinks: cleanSocial,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
   }
+  upsertMember({
+    ...existing,
+    name: payload.name.trim().slice(0, 60) || existing.name,
+    username: existing.isOwner ? OWNER_USERNAME : sanitizeHandle(payload.username).slice(0, 32),
+    bio: payload.bio.slice(0, 280),
+    avatarUrl: (payload.avatarUrl || existing.avatarUrl || DEFAULT_AVATAR).slice(0, 180000),
+    socialLinks: cleanSocial,
+  });
 }
 
 export async function updatePublicProfileActivity(
@@ -509,208 +107,114 @@ export async function updatePublicProfileActivity(
     followingIds: string[];
   }>
 ): Promise<void> {
-  const path = `publicProfiles/${uid}`;
-  try {
-    await updateDoc(doc(db, 'publicProfiles', uid), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, path);
-  }
+  ensureLocalStoreSeeded();
+  const existing = getMemberById(uid);
+  if (!existing) return;
+  upsertMember({ ...existing, ...updates });
 }
 
 export async function toggleFollowMemberFirestore(
   me: StudioUserPublic,
   targetUserId: string
 ): Promise<{ following: boolean; user: StudioUserPublic; targetUser: StudioUserPublic }> {
-  const targetRef = doc(db, 'publicProfiles', targetUserId);
-  const meRef = doc(db, 'publicProfiles', me.id);
-  try {
-    const targetSnap = await getDoc(targetRef);
-    if (!targetSnap.exists()) throw new Error('Player profile not found.');
-    const target = docToPublicUser(targetSnap.id, targetSnap.data() as Record<string, unknown>);
-    const myFollowing = me.followingIds ?? [];
-    const targetFollowers = target.followerIds ?? [];
-    const already = myFollowing.includes(targetUserId);
+  ensureLocalStoreSeeded();
+  const target = getMemberById(targetUserId);
+  if (!target) throw new Error('Player profile not found.');
 
-    const nextMyFollowing = already
-      ? myFollowing.filter((id) => id !== targetUserId)
-      : [...myFollowing, targetUserId].slice(-500);
-    const nextTargetFollowers = already
-      ? targetFollowers.filter((id) => id !== me.id)
-      : Array.from(new Set([...targetFollowers, me.id])).slice(-500);
+  const myFollowing = me.followingIds ?? [];
+  const targetFollowers = target.followerIds ?? [];
+  const already = myFollowing.includes(targetUserId);
 
-    const batch = writeBatch(db);
-    batch.update(meRef, { followingIds: nextMyFollowing, updatedAt: serverTimestamp() });
-    batch.update(targetRef, { followerIds: nextTargetFollowers, updatedAt: serverTimestamp() });
-    await batch.commit();
+  const nextMyFollowing = already
+    ? myFollowing.filter((id) => id !== targetUserId)
+    : [...myFollowing, targetUserId].slice(-500);
+  const nextTargetFollowers = already
+    ? targetFollowers.filter((id) => id !== me.id)
+    : Array.from(new Set([...targetFollowers, me.id])).slice(-500);
 
-    return {
-      following: !already,
-      user: { ...me, followingIds: nextMyFollowing },
-      targetUser: { ...target, followerIds: nextTargetFollowers },
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `publicProfiles/${targetUserId}`);
-  }
+  const nextMe: StudioUserPublic = { ...me, followingIds: nextMyFollowing };
+  const nextTarget: StudioUserPublic = { ...target, followerIds: nextTargetFollowers };
+  upsertMember(nextMe);
+  upsertMember(nextTarget);
+
+  return {
+    following: !already,
+    user: nextMe,
+    targetUser: nextTarget,
+  };
 }
 
 // ============================================================
-// 2. Subscriptions (Real-Time onSnapshot — Zero WebSockets!)
+// 2. Reactive Local Subscriptions (Same API, Zero Servers!)
 // ============================================================
 export function subscribeMembers(cb: (members: StudioUserPublic[]) => void): Unsubscribe {
-  const q = query(collection(db, 'publicProfiles'), where('isPublic', '==', true), limit(150));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs.map((d) => docToPublicUser(d.id, d.data() as Record<string, unknown>));
-      cb(list);
-    },
-    (err) => {
-      handleFirestoreError(err, OperationType.LIST, 'publicProfiles');
-    }
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => cb(readList<StudioUserPublic>(STORE_KEYS.members));
+  emit();
+  return subscribeKey(STORE_KEYS.members, emit);
 }
 
 export function subscribeRanks(cb: (ranks: RankDefinition[]) => void): Unsubscribe {
-  const q = query(collection(db, 'ranks'), where('isPublic', '==', true), limit(50));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const remote = snap.docs.map((d) => {
-        const data = d.data() as Record<string, unknown>;
-        return {
-          id: d.id,
-          name: String(data.name || 'Rank'),
-          color: (data.color as RankDefinition['color']) || 'cyan',
-          iconUrl: typeof data.iconUrl === 'string' && data.iconUrl ? data.iconUrl : undefined,
-          description: typeof data.description === 'string' ? data.description : undefined,
-          isSystem: Boolean(data.isSystem),
-          permissions: (data.permissions as RankPermissions) || {
-            isAdmin: false,
-            canApprove: false,
-            canManageRanks: false,
-            canModerate: false,
-          },
-        };
-      });
-      if (remote.length === 0) {
-        cb(SYSTEM_RANKS);
-      } else {
-        const ids = new Set(remote.map((r) => r.id));
-        cb([...remote, ...SYSTEM_RANKS.filter((sr) => !ids.has(sr.id))]);
-      }
-    },
-    () => {
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const list = readList<RankDefinition>(STORE_KEYS.ranks);
+    if (list.length === 0) {
       cb(SYSTEM_RANKS);
+      return;
     }
-  );
+    const ids = new Set(list.map((r) => r.id));
+    cb([...list, ...SYSTEM_RANKS.filter((sr) => !ids.has(sr.id))]);
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.ranks, emit);
 }
 
-export function subscribeChatGroups(
-  uid: string,
-  cb: (groups: ChatGroup[]) => void
-): Unsubscribe {
-  const publicMap = new Map<string, ChatGroup>();
-  const memberMap = new Map<string, ChatGroup>();
-
+export function subscribeChatGroups(uid: string, cb: (groups: ChatGroup[]) => void): Unsubscribe {
+  ensureLocalStoreSeeded();
   const emit = () => {
+    const all = readList<ChatGroup>(STORE_KEYS.chatGroups);
     const merged = new Map<string, ChatGroup>();
     merged.set(OFFICIAL_CHAT_ROOM_ID, {
       id: OFFICIAL_CHAT_ROOM_ID,
       name: 'Official Zayro Lounge',
-      description: 'Official real-time chat channel for Zayro Studio & Bloxd.io players.',
+      description: 'Official community chat for Zayro Studio & Bloxd.io players.',
       type: 'official',
       isOfficial: true,
       memberIds: [uid],
       createdBy: OWNER_USERNAME,
       createdAt: new Date(0).toISOString(),
     });
-    for (const [id, g] of publicMap) merged.set(id, g);
-    for (const [id, g] of memberMap) merged.set(id, g);
+    for (const g of all) {
+      if (g.type === 'official' || g.type === 'group' || g.memberIds.includes(uid)) {
+        merged.set(g.id, g);
+      }
+    }
     cb(Array.from(merged.values()));
   };
-
-  const qPublic = query(
-    collection(db, 'chatGroups'),
-    where('type', 'in', ['official', 'group']),
-    limit(50)
-  );
-  const qMember = query(
-    collection(db, 'chatGroups'),
-    where('memberIds', 'array-contains', uid),
-    limit(50)
-  );
-
-  const unsub1 = onSnapshot(
-    qPublic,
-    (snap) => {
-      publicMap.clear();
-      snap.docs.forEach((d) => publicMap.set(d.id, docToChatGroup(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'chatGroups')
-  );
-
-  const unsub2 = onSnapshot(
-    qMember,
-    (snap) => {
-      memberMap.clear();
-      snap.docs.forEach((d) => memberMap.set(d.id, docToChatGroup(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    () => {
-      // keep public rooms visible if DM query is initializing
-    }
-  );
-
-  return () => {
-    unsub1();
-    unsub2();
-  };
+  emit();
+  return subscribeKey(STORE_KEYS.chatGroups, emit);
 }
 
 export function subscribeRoomMessages(
   roomId: string,
   cb: (msgs: ChatMessage[]) => void
 ): Unsubscribe {
-  const q = query(collection(db, 'chatGroups', roomId, 'messages'), orderBy('createdAt', 'asc'), limit(120));
-  return onSnapshot(
-    q,
-    (snap) => {
-      cb(snap.docs.map((d) => docToChatMessage(d.id, d.data() as Record<string, unknown>)));
-    },
-    () => {
-      cb([]);
-    }
-  );
+  ensureLocalStoreSeeded();
+  const key = messagesKey(roomId);
+  const emit = () => cb(readList<ChatMessage>(key));
+  emit();
+  return subscribeKey(key, emit);
 }
 
 export function subscribePosts(cb: (posts: CommunityPost[]) => void): Unsubscribe {
-  const q = query(
-    collection(db, 'posts'),
-    where('isPublic', '==', true),
-    orderBy('createdAt', 'desc'),
-    limit(60)
-  );
-  return onSnapshot(
-    q,
-    (snap) => cb(snap.docs.map((d) => docToPost(d.id, d.data() as Record<string, unknown>))),
-    (err) => {
-      // Fallback without orderBy in case composite index isn't created yet
-      if (String(err).includes('index')) {
-        const simpleQ = query(collection(db, 'posts'), where('isPublic', '==', true), limit(60));
-        onSnapshot(simpleQ, (s) => {
-          const list = s.docs.map((d) => docToPost(d.id, d.data() as Record<string, unknown>));
-          list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-          cb(list);
-        });
-        return;
-      }
-      handleFirestoreError(err, OperationType.LIST, 'posts');
-    }
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const list = readList<CommunityPost>(STORE_KEYS.posts);
+    list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cb(list);
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.posts, emit);
 }
 
 export function subscribePacks(
@@ -718,50 +222,17 @@ export function subscribePacks(
   isAdmin: boolean,
   cb: (packs: ResourcePack[]) => void
 ): Unsubscribe {
-  if (isAdmin) {
-    const q = query(collection(db, 'packs'), limit(100));
-    return onSnapshot(
-      q,
-      (snap) => {
-        const list = snap.docs.map((d) => docToPack(d.id, d.data() as Record<string, unknown>));
-        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        cb(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'packs')
-    );
-  }
-  const approvedMap = new Map<string, ResourcePack>();
-  const mineMap = new Map<string, ResourcePack>();
+  ensureLocalStoreSeeded();
   const emit = () => {
-    const merged = new Map<string, ResourcePack>();
-    for (const [k, v] of approvedMap) merged.set(k, v);
-    for (const [k, v] of mineMap) merged.set(k, v);
-    const list = Array.from(merged.values());
-    list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    cb(list);
+    const all = readList<ResourcePack>(STORE_KEYS.packs);
+    const filtered = isAdmin
+      ? all
+      : all.filter((p) => p.status === 'approved' || p.authorId === uid);
+    filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cb(filtered);
   };
-  const u1 = onSnapshot(
-    query(collection(db, 'packs'), where('status', '==', 'approved'), limit(80)),
-    (snap) => {
-      approvedMap.clear();
-      snap.docs.forEach((d) => approvedMap.set(d.id, docToPack(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'packs')
-  );
-  const u2 = onSnapshot(
-    query(collection(db, 'packs'), where('authorId', '==', uid), limit(30)),
-    (snap) => {
-      mineMap.clear();
-      snap.docs.forEach((d) => mineMap.set(d.id, docToPack(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    () => {}
-  );
-  return () => {
-    u1();
-    u2();
-  };
+  emit();
+  return subscribeKey(STORE_KEYS.packs, emit);
 }
 
 export function subscribeVideos(
@@ -769,49 +240,17 @@ export function subscribeVideos(
   isAdmin: boolean,
   cb: (videos: StudioVideo[]) => void
 ): Unsubscribe {
-  if (isAdmin) {
-    return onSnapshot(
-      query(collection(db, 'videos'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => docToVideo(d.id, d.data() as Record<string, unknown>));
-        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        cb(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'videos')
-    );
-  }
-  const approvedMap = new Map<string, StudioVideo>();
-  const mineMap = new Map<string, StudioVideo>();
+  ensureLocalStoreSeeded();
   const emit = () => {
-    const merged = new Map<string, StudioVideo>();
-    for (const [k, v] of approvedMap) merged.set(k, v);
-    for (const [k, v] of mineMap) merged.set(k, v);
-    const list = Array.from(merged.values());
-    list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    cb(list);
+    const all = readList<StudioVideo>(STORE_KEYS.videos);
+    const filtered = isAdmin
+      ? all
+      : all.filter((v) => v.status === 'approved' || v.authorId === uid);
+    filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cb(filtered);
   };
-  const u1 = onSnapshot(
-    query(collection(db, 'videos'), where('status', '==', 'approved'), limit(80)),
-    (snap) => {
-      approvedMap.clear();
-      snap.docs.forEach((d) => approvedMap.set(d.id, docToVideo(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'videos')
-  );
-  const u2 = onSnapshot(
-    query(collection(db, 'videos'), where('authorId', '==', uid), limit(30)),
-    (snap) => {
-      mineMap.clear();
-      snap.docs.forEach((d) => mineMap.set(d.id, docToVideo(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    () => {}
-  );
-  return () => {
-    u1();
-    u2();
-  };
+  emit();
+  return subscribeKey(STORE_KEYS.videos, emit);
 }
 
 export function subscribeWikiArticles(
@@ -819,64 +258,28 @@ export function subscribeWikiArticles(
   isAdmin: boolean,
   cb: (articles: WikiArticle[]) => void
 ): Unsubscribe {
-  if (isAdmin) {
-    return onSnapshot(
-      query(collection(db, 'wikiArticles'), limit(100)),
-      (snap) => {
-        const list = snap.docs.map((d) => docToWiki(d.id, d.data() as Record<string, unknown>));
-        list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-        cb(list);
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'wikiArticles')
-    );
-  }
-  const approvedMap = new Map<string, WikiArticle>();
-  const mineMap = new Map<string, WikiArticle>();
+  ensureLocalStoreSeeded();
   const emit = () => {
-    const merged = new Map<string, WikiArticle>();
-    for (const [k, v] of approvedMap) merged.set(k, v);
-    for (const [k, v] of mineMap) merged.set(k, v);
-    const list = Array.from(merged.values());
-    list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-    cb(list);
+    const all = readList<WikiArticle>(STORE_KEYS.wiki);
+    const filtered = isAdmin
+      ? all
+      : all.filter((w) => w.status === 'approved' || w.authorId === uid);
+    filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cb(filtered);
   };
-  const u1 = onSnapshot(
-    query(collection(db, 'wikiArticles'), where('status', '==', 'approved'), limit(80)),
-    (snap) => {
-      approvedMap.clear();
-      snap.docs.forEach((d) => approvedMap.set(d.id, docToWiki(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'wikiArticles')
-  );
-  const u2 = onSnapshot(
-    query(collection(db, 'wikiArticles'), where('authorId', '==', uid), limit(30)),
-    (snap) => {
-      mineMap.clear();
-      snap.docs.forEach((d) => mineMap.set(d.id, docToWiki(d.id, d.data() as Record<string, unknown>)));
-      emit();
-    },
-    () => {}
-  );
-  return () => {
-    u1();
-    u2();
-  };
+  emit();
+  return subscribeKey(STORE_KEYS.wiki, emit);
 }
 
 export function subscribeSpinWheels(cb: (wheels: SpinWheelItem[]) => void): Unsubscribe {
-  const q = query(collection(db, 'spinWheels'), where('isPublic', '==', true), limit(25));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs
-        .map((d) => docToSpinWheel(d.id, d.data() as Record<string, unknown>))
-        .filter((w) => w.status !== 'closed');
-      list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-      cb(list);
-    },
-    (err) => handleFirestoreError(err, OperationType.LIST, 'spinWheels')
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const list = readList<SpinWheelItem>(STORE_KEYS.spinWheels).filter((w) => w.status !== 'closed');
+    list.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    cb(list);
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.spinWheels, emit);
 }
 
 export function subscribeNotifications(
@@ -884,22 +287,17 @@ export function subscribeNotifications(
   isAdmin: boolean,
   cb: (notifs: StudioNotification[]) => void
 ): Unsubscribe {
-  const q = isAdmin
-    ? query(collection(db, 'notifications'), limit(60))
-    : query(
-        collection(db, 'notifications'),
-        where('recipientUserIds', 'array-contains', uid),
-        limit(40)
-      );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs.map((d) => docToNotification(d.id, d.data() as Record<string, unknown>));
-      list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-      cb(list);
-    },
-    () => cb([])
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const all = readList<StudioNotification>(STORE_KEYS.notifications);
+    const filtered = isAdmin
+      ? all
+      : all.filter((n) => (n.recipientUserIds || []).includes(uid) || n.type === 'system');
+    filtered.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    cb(filtered);
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.notifications, emit);
 }
 
 export function subscribeYouTuberApps(
@@ -907,14 +305,13 @@ export function subscribeYouTuberApps(
   isAdmin: boolean,
   cb: (apps: YouTuberApplication[]) => void
 ): Unsubscribe {
-  const q = isAdmin
-    ? query(collection(db, 'youtuberApplications'), limit(60))
-    : query(collection(db, 'youtuberApplications'), where('userId', '==', uid), limit(10));
-  return onSnapshot(
-    q,
-    (snap) => cb(snap.docs.map((d) => docToYouTuberApp(d.id, d.data() as Record<string, unknown>))),
-    () => cb([])
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const all = readList<YouTuberApplication>(STORE_KEYS.youtuberApps);
+    cb(isAdmin ? all : all.filter((a) => a.userId === uid));
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.youtuberApps, emit);
 }
 
 export function subscribeTextureGenApps(
@@ -922,30 +319,28 @@ export function subscribeTextureGenApps(
   isAdmin: boolean,
   cb: (apps: TextureGenApplication[]) => void
 ): Unsubscribe {
-  const q = isAdmin
-    ? query(collection(db, 'textureGenApplications'), limit(60))
-    : query(collection(db, 'textureGenApplications'), where('userId', '==', uid), limit(10));
-  return onSnapshot(
-    q,
-    (snap) => cb(snap.docs.map((d) => docToTextureGenApp(d.id, d.data() as Record<string, unknown>))),
-    () => cb([])
-  );
+  ensureLocalStoreSeeded();
+  const emit = () => {
+    const all = readList<TextureGenApplication>(STORE_KEYS.textureGenApps);
+    cb(isAdmin ? all : all.filter((a) => a.userId === uid));
+  };
+  emit();
+  return subscribeKey(STORE_KEYS.textureGenApps, emit);
 }
 
 export function subscribeLeaderboard(
   collectionName: 'leaderboard' | 'melonLeaderboard',
   cb: (entries: LeaderboardEntry[]) => void
 ): Unsubscribe {
-  const q = query(collection(db, collectionName), where('isPublic', '==', true), limit(50));
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs.map((d) => docToLeaderboard(d.id, d.data() as Record<string, unknown>));
-      list.sort((a, b) => b.score - a.score);
-      cb(list);
-    },
-    () => cb([])
-  );
+  ensureLocalStoreSeeded();
+  const key = collectionName === 'leaderboard' ? STORE_KEYS.leaderboard : STORE_KEYS.melonLeaderboard;
+  const emit = () => {
+    const list = readList<LeaderboardEntry>(key);
+    list.sort((a, b) => b.score - a.score);
+    cb(list);
+  };
+  emit();
+  return subscribeKey(key, emit);
 }
 
 // ============================================================
@@ -957,31 +352,28 @@ export async function sendChatMessageFirestore(
   text: string,
   imageUrl?: string
 ): Promise<ChatMessage> {
-  const id = makeId('msg');
-  const path = `chatGroups/${roomId}/messages/${id}`;
+  ensureLocalStoreSeeded();
   const cleanText = text.trim().slice(0, 600);
   const cleanImg = imageUrl?.trim() ? imageUrl.trim().slice(0, 400000) : undefined;
   if (!cleanText && !cleanImg) throw new Error('Message cannot be empty.');
 
-  const payload: Record<string, unknown> = {
-    id,
+  const msg: ChatMessage = {
+    id: makeLocalId('msg'),
     roomId,
     uid: user.id,
     name: user.name.slice(0, 60),
     username: user.username.slice(0, 32),
     avatarUrl: (user.avatarUrl || DEFAULT_AVATAR).slice(0, 180000),
     text: cleanText,
+    imageUrl: cleanImg,
     reactions: {},
-    createdAt: serverTimestamp(),
+    createdAt: new Date().toISOString(),
   };
-  if (cleanImg) payload.imageUrl = cleanImg;
 
-  try {
-    await setDoc(doc(db, 'chatGroups', roomId, 'messages', id), payload);
-    return docToChatMessage(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
+  const key = messagesKey(roomId);
+  const list = readList<ChatMessage>(key);
+  writeList(key, [...list, msg].slice(-200));
+  return msg;
 }
 
 export async function toggleChatReactionFirestore(
@@ -990,22 +382,20 @@ export async function toggleChatReactionFirestore(
   uid: string,
   emoji: string
 ): Promise<void> {
-  const msgRef = doc(db, 'chatGroups', roomId, 'messages', messageId);
-  try {
-    const snap = await getDoc(msgRef);
-    if (!snap.exists()) return;
-    const data = snap.data() as Record<string, unknown>;
-    const current = (data.reactions as ChatReactionMap | undefined) ?? {};
-    const list = Array.isArray(current[emoji]) ? current[emoji] : [];
-    const nextList = list.includes(uid)
-      ? list.filter((id) => id !== uid)
-      : [...list, uid].slice(-100);
-    await updateDoc(msgRef, {
-      reactions: { ...current, [emoji]: nextList },
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `chatGroups/${roomId}/messages/${messageId}`);
-  }
+  const key = messagesKey(roomId);
+  const list = readList<ChatMessage>(key);
+  const idx = list.findIndex((m) => m.id === messageId);
+  if (idx < 0) return;
+
+  const current: ChatReactionMap = { ...(list[idx].reactions || {}) };
+  const arr = Array.isArray(current[emoji]) ? current[emoji] : [];
+  current[emoji] = arr.includes(uid)
+    ? arr.filter((id) => id !== uid)
+    : [...arr, uid].slice(-100);
+
+  const next = [...list];
+  next[idx] = { ...next[idx], reactions: current };
+  writeList(key, next);
 }
 
 export async function createChatGroupFirestore(
@@ -1014,24 +404,20 @@ export async function createChatGroupFirestore(
   description: string,
   memberIds: string[]
 ): Promise<ChatGroup> {
-  const id = makeId('grp');
-  const uniqueMembers = Array.from(new Set([user.id, ...memberIds])).slice(0, 100);
-  const payload = {
-    id,
+  ensureLocalStoreSeeded();
+  const grp: ChatGroup = {
+    id: makeLocalId('grp'),
     name: name.trim().slice(0, 64),
     description: description.trim().slice(0, 200),
-    type: 'group' as const,
+    type: 'group',
     isOfficial: false,
-    memberIds: uniqueMembers,
+    memberIds: Array.from(new Set([user.id, ...memberIds])).slice(0, 100),
     createdBy: user.id,
-    createdAt: serverTimestamp(),
+    createdAt: new Date().toISOString(),
   };
-  try {
-    await setDoc(doc(db, 'chatGroups', id), payload);
-    return docToChatGroup(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `chatGroups/${id}`);
-  }
+  const list = readList<ChatGroup>(STORE_KEYS.chatGroups);
+  writeList(STORE_KEYS.chatGroups, [...list, grp]);
+  return grp;
 }
 
 export async function getOrCreateDmFirestore(
@@ -1039,29 +425,25 @@ export async function getOrCreateDmFirestore(
   targetUserId: string,
   targetName: string
 ): Promise<ChatGroup> {
+  ensureLocalStoreSeeded();
   const sorted = [me.id, targetUserId].sort();
   const id = `dm-${sorted[0].slice(0, 20)}-${sorted[1].slice(0, 20)}`;
-  const dmRef = doc(db, 'chatGroups', id);
-  try {
-    const existing = await getDoc(dmRef);
-    if (existing.exists()) {
-      return docToChatGroup(existing.id, existing.data() as Record<string, unknown>);
-    }
-    const payload = {
-      id,
-      name: `${me.name} & ${targetName}`.slice(0, 64),
-      description: 'Private 1-to-1 Direct Chat',
-      type: 'dm' as const,
-      isOfficial: false,
-      memberIds: sorted,
-      createdBy: me.id,
-      createdAt: serverTimestamp(),
-    };
-    await setDoc(dmRef, payload);
-    return docToChatGroup(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `chatGroups/${id}`);
-  }
+  const list = readList<ChatGroup>(STORE_KEYS.chatGroups);
+  const existing = list.find((g) => g.id === id);
+  if (existing) return existing;
+
+  const dm: ChatGroup = {
+    id,
+    name: `${me.name} & ${targetName}`.slice(0, 64),
+    description: 'Private 1-to-1 Direct Chat',
+    type: 'dm',
+    isOfficial: false,
+    memberIds: sorted,
+    createdBy: me.id,
+    createdAt: new Date().toISOString(),
+  };
+  writeList(STORE_KEYS.chatGroups, [...list, dm]);
+  return dm;
 }
 
 // ============================================================
@@ -1075,6 +457,7 @@ export async function createPostFirestore(
   videoUrl?: string,
   videoFileName?: string
 ): Promise<{ post: CommunityPost; lastPostAt: string }> {
+  ensureLocalStoreSeeded();
   if (!bypassCooldown && user.lastPostAt) {
     const elapsed = Date.now() - new Date(user.lastPostAt).getTime();
     if (elapsed < TEN_MINUTES_MS) {
@@ -1082,62 +465,55 @@ export async function createPostFirestore(
       throw new Error(`Please wait ${waitMin} minute(s) before publishing another post.`);
     }
   }
-  const id = makeId('post');
   const nowIso = new Date().toISOString();
-  const payload: Record<string, unknown> = {
-    id,
+  const post: CommunityPost = {
+    id: makeLocalId('post'),
     authorId: user.id,
     authorName: user.name.slice(0, 60),
     authorUsername: user.username.slice(0, 32),
     authorAvatarUrl: (user.avatarUrl || DEFAULT_AVATAR).slice(0, 180000),
     text: text.trim().slice(0, 1000),
+    imageUrl: imageUrl ? imageUrl.slice(0, 400000) : undefined,
+    videoUrl: videoUrl ? videoUrl.slice(0, 500) : undefined,
+    videoFileName: videoFileName ? videoFileName.slice(0, 120) : undefined,
     likes: [],
-    isPublic: true,
-    createdAt: serverTimestamp(),
+    createdAt: nowIso,
   };
-  if (imageUrl) payload.imageUrl = imageUrl.slice(0, 400000);
-  if (videoUrl) payload.videoUrl = videoUrl.slice(0, 500);
-  if (videoFileName) payload.videoFileName = videoFileName.slice(0, 120);
 
-  try {
-    await setDoc(doc(db, 'posts', id), payload);
-    await updatePublicProfileActivity(user.id, { lastPostAt: nowIso });
-    return { post: docToPost(id, { ...payload, createdAt: nowIso }), lastPostAt: nowIso };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `posts/${id}`);
-  }
+  const list = readList<CommunityPost>(STORE_KEYS.posts);
+  writeList(STORE_KEYS.posts, [post, ...list].slice(0, 100));
+  await updatePublicProfileActivity(user.id, { lastPostAt: nowIso });
+  return { post, lastPostAt: nowIso };
 }
 
 export async function togglePostLikeFirestore(
   postId: string,
   uid: string
 ): Promise<CommunityPost | null> {
-  const ref = doc(db, 'posts', postId);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return null;
-    const data = snap.data() as Record<string, unknown>;
-    const likes = Array.isArray(data.likes) ? (data.likes as string[]) : [];
-    const nextLikes = likes.includes(uid)
-      ? likes.filter((id) => id !== uid)
-      : [...likes, uid].slice(-500);
-    await updateDoc(ref, { likes: nextLikes });
-    return docToPost(postId, { ...data, likes: nextLikes });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `posts/${postId}`);
-  }
+  const list = readList<CommunityPost>(STORE_KEYS.posts);
+  const idx = list.findIndex((p) => p.id === postId);
+  if (idx < 0) return null;
+  const likes = list[idx].likes || [];
+  const nextLikes = likes.includes(uid)
+    ? likes.filter((id) => id !== uid)
+    : [...likes, uid].slice(-500);
+  const updated = { ...list[idx], likes: nextLikes };
+  const next = [...list];
+  next[idx] = updated;
+  writeList(STORE_KEYS.posts, next);
+  return updated;
 }
 
 export async function deletePostFirestore(postId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'posts', postId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `posts/${postId}`);
-  }
+  const list = readList<CommunityPost>(STORE_KEYS.posts);
+  writeList(
+    STORE_KEYS.posts,
+    list.filter((p) => p.id !== postId)
+  );
 }
 
 // ============================================================
-// 5. Resource Packs (Zero-Backend: Firebase Storage / Base64 <600KB / External Link)
+// 5. Resource Packs (100% Standalone: IndexedDB + Direct Links)
 // ============================================================
 export function fileToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -1153,49 +529,32 @@ export async function uploadPackFileZeroBackend(
   onProgress?: (pct: number) => void
 ): Promise<{ downloadUrl: string; fileDataUrl?: string; fileName: string; fileSize: number }> {
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 120);
-  // Try Firebase Storage first if available
-  try {
-    const sRef = storageRef(storage, `packs/${Date.now()}-${safeName}`);
-    const url = await new Promise<string>((resolve, reject) => {
-      const task = uploadBytesResumable(sRef, file);
-      const timer = window.setTimeout(() => {
-        task.cancel();
-        reject(new Error('Storage upload timed out.'));
-      }, 15000);
-      task.on(
-        'state_changed',
-        (snap) => {
-          if (snap.totalBytes > 0) {
-            onProgress?.(Math.min(100, Math.round((snap.bytesTransferred / snap.totalBytes) * 100)));
-          }
-        },
-        (err) => {
-          window.clearTimeout(timer);
-          reject(err);
-        },
-        async () => {
-          window.clearTimeout(timer);
-          try {
-            resolve(await getDownloadURL(task.snapshot.ref));
-          } catch (e) {
-            reject(e);
-          }
-        }
-      );
-    });
-    return { downloadUrl: url, fileName: safeName, fileSize: file.size };
-  } catch {
-    // Fallback: direct Base64 storage inside Firestore document for small files (< 600 KB)
-    if (file.size <= 600 * 1024) {
-      onProgress?.(85);
-      const dataUrl = await fileToDataUrl(file);
-      onProgress?.(100);
-      return { downloadUrl: '', fileDataUrl: dataUrl, fileName: safeName, fileSize: file.size };
-    }
+  const maxLocalBytes = 20 * 1024 * 1024;
+  if (file.size > maxLocalBytes) {
     throw new Error(
-      'Direct file upload is limited to 600 KB without Firebase Storage enabled. Please upload files up to 200 MB to Google Drive, MediaFire, or GitHub Releases and paste the direct download link below.'
+      'Local browser storage supports files up to 20 MB. For larger files (up to 200 MB), paste a Google Drive, MediaFire, or GitHub Releases link below.'
     );
   }
+  onProgress?.(35);
+  const dataUrl = await fileToDataUrl(file);
+  onProgress?.(75);
+  // Store larger files in IndexedDB and reference by idb:// key so localStorage stays super light
+  if (file.size > 150 * 1024) {
+    const fileKey = makeLocalId('packfile');
+    try {
+      await saveFileToIndexedDb(fileKey, dataUrl);
+      onProgress?.(100);
+      return { downloadUrl: '', fileDataUrl: `idb:${fileKey}`, fileName: safeName, fileSize: file.size };
+    } catch {
+      if (file.size <= 600 * 1024) {
+        onProgress?.(100);
+        return { downloadUrl: '', fileDataUrl: dataUrl, fileName: safeName, fileSize: file.size };
+      }
+      throw new Error('Could not save large file in browser IndexedDB. Please paste a direct download link instead.');
+    }
+  }
+  onProgress?.(100);
+  return { downloadUrl: '', fileDataUrl: dataUrl, fileName: safeName, fileSize: file.size };
 }
 
 export async function createPackFirestore(
@@ -1213,10 +572,9 @@ export async function createPackFirestore(
     codeSnippet?: string;
   }
 ): Promise<ResourcePack> {
-  const id = makeId('pack');
-  const status: ResourcePack['status'] = isPrivileged ? 'approved' : 'pending';
-  const payload: Record<string, unknown> = {
-    id,
+  ensureLocalStoreSeeded();
+  const pack: ResourcePack = {
+    id: makeLocalId('pack'),
     type: input.type,
     title: input.title.trim().slice(0, 80),
     description: input.description.trim().slice(0, 320),
@@ -1225,40 +583,48 @@ export async function createPackFirestore(
     thumbnailUrl: (input.thumbnailUrl || DEFAULT_PACK_THUMB).slice(0, 250000),
     downloadUrl: input.downloadUrl.trim().slice(0, 600),
     hasFile: Boolean(input.fileDataUrl || input.fileName),
+    fileName: input.fileName?.slice(0, 140),
+    fileSize: typeof input.fileSize === 'number' ? input.fileSize : undefined,
+    fileDataUrl: input.fileDataUrl,
+    codeSnippet: input.codeSnippet?.slice(0, 300),
     downloads: 0,
-    status,
-    createdAt: serverTimestamp(),
+    status: isPrivileged ? 'approved' : 'pending',
+    createdAt: new Date().toISOString(),
   };
-  if (input.fileName) payload.fileName = input.fileName.slice(0, 140);
-  if (typeof input.fileSize === 'number') payload.fileSize = input.fileSize;
-  if (input.fileDataUrl && input.fileDataUrl.length <= 900000) payload.fileDataUrl = input.fileDataUrl;
-  if (input.codeSnippet) payload.codeSnippet = input.codeSnippet.slice(0, 300);
 
-  try {
-    await setDoc(doc(db, 'packs', id), payload);
-    return docToPack(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `packs/${id}`);
+  const list = readList<ResourcePack>(STORE_KEYS.packs);
+  writeList(STORE_KEYS.packs, [pack, ...list]);
+  if (!isPrivileged) {
+    pushAdminNotification({
+      type: 'approval_request',
+      title: `Pack Review: ${pack.title}`,
+      message: `@${user.username} submitted a ${pack.type} for approval.`,
+      targetKind: 'pack',
+      targetId: pack.id,
+      senderUserId: user.id,
+      status: 'pending',
+    });
   }
+  return pack;
 }
 
 export async function incrementPackDownloadFirestore(packId: string): Promise<number> {
-  const ref = doc(db, 'packs', packId);
-  try {
-    await updateDoc(ref, { downloads: increment(1) });
-    const snap = await getDoc(ref);
-    return Number(snap.data()?.downloads) || 1;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `packs/${packId}`);
-  }
+  const list = readList<ResourcePack>(STORE_KEYS.packs);
+  const idx = list.findIndex((p) => p.id === packId);
+  if (idx < 0) return 1;
+  const nextCount = (list[idx].downloads || 0) + 1;
+  const next = [...list];
+  next[idx] = { ...next[idx], downloads: nextCount };
+  writeList(STORE_KEYS.packs, next);
+  return nextCount;
 }
 
 export async function deletePackFirestore(packId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'packs', packId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `packs/${packId}`);
-  }
+  const list = readList<ResourcePack>(STORE_KEYS.packs);
+  writeList(
+    STORE_KEYS.packs,
+    list.filter((p) => p.id !== packId)
+  );
 }
 
 export function triggerZeroBackendPackDownload(pack: ResourcePack): boolean {
@@ -1266,13 +632,27 @@ export function triggerZeroBackendPackDownload(pack: ResourcePack): boolean {
     pack.fileName ||
     `${pack.title.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'zayro-pack'}.txt`;
 
-  if (pack.fileDataUrl && pack.fileDataUrl.startsWith('data:')) {
+  const triggerDataUrl = (url: string) => {
     const a = document.createElement('a');
-    a.href = pack.fileDataUrl;
+    a.href = url;
     a.download = safeFileName;
     document.body.appendChild(a);
     a.click();
     a.remove();
+  };
+
+  if (pack.fileDataUrl?.startsWith('idb:')) {
+    const fileKey = pack.fileDataUrl.slice(4);
+    void loadFileFromIndexedDb(fileKey).then((dataUrl) => {
+      if (dataUrl) {
+        triggerDataUrl(dataUrl);
+      }
+    });
+    return true;
+  }
+
+  if (pack.fileDataUrl && pack.fileDataUrl.startsWith('data:')) {
+    triggerDataUrl(pack.fileDataUrl);
     return true;
   }
 
@@ -1288,7 +668,6 @@ export function triggerZeroBackendPackDownload(pack: ResourcePack): boolean {
     return true;
   }
 
-  // Fallback info text file if only snippet/description is present
   const content = [
     `Zayro Studio Resource Pack: ${pack.title}`,
     `Type: ${pack.type}`,
@@ -1301,12 +680,7 @@ export function triggerZeroBackendPackDownload(pack: ResourcePack): boolean {
     .join('\n');
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = safeFileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  triggerDataUrl(url);
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   return true;
 }
@@ -1314,34 +688,60 @@ export function triggerZeroBackendPackDownload(pack: ResourcePack): boolean {
 // ============================================================
 // 6. Videos, Wiki, Applications, Ranks & Moderation
 // ============================================================
+function pushAdminNotification(
+  partial: Omit<StudioNotification, 'id' | 'recipientUserIds' | 'readBy' | 'createdAt'>
+): void {
+  const members = readList<StudioUserPublic>(STORE_KEYS.members);
+  const adminIds = members
+    .filter((m) => m.isOwner || m.rankIds.includes('rank-admin'))
+    .map((m) => m.id);
+  const notif: StudioNotification = {
+    ...partial,
+    id: makeLocalId('notif'),
+    recipientUserIds: adminIds.length > 0 ? adminIds : ['owner-zayro-bd'],
+    readBy: [],
+    createdAt: new Date().toISOString(),
+  };
+  const list = readList<StudioNotification>(STORE_KEYS.notifications);
+  writeList(STORE_KEYS.notifications, [notif, ...list].slice(0, 60));
+}
+
 export async function createVideoFirestore(
   user: StudioUserPublic,
   isPrivileged: boolean,
   input: { title: string; category: StudioVideo['category']; youtubeUrl: string; duration: string }
 ): Promise<StudioVideo> {
-  const id = makeId('vid');
+  ensureLocalStoreSeeded();
   const youtubeId = extractYoutubeId(input.youtubeUrl);
-  const payload = {
-    id,
+  const vid: StudioVideo = {
+    id: makeLocalId('vid'),
     title: input.title.trim().slice(0, 120),
     category: input.category,
     youtubeUrl: input.youtubeUrl.trim().slice(0, 300),
     youtubeId: youtubeId.slice(0, 32),
-    thumbnailUrl: youtubeId
+    thumbnailUrl: youtubeId && youtubeId.length === 11
       ? `https://img.youtube.com/vi/${youtubeId}/hqdefault.jpg`
       : DEFAULT_PACK_THUMB,
     duration: (input.duration || '10:00').trim().slice(0, 20),
     authorId: user.id,
     addedBy: user.username.slice(0, 32),
-    status: (isPrivileged ? 'approved' : 'pending') as StudioVideo['status'],
-    createdAt: serverTimestamp(),
+    status: isPrivileged ? 'approved' : 'pending',
+    createdAt: new Date().toISOString(),
   };
-  try {
-    await setDoc(doc(db, 'videos', id), payload);
-    return docToVideo(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `videos/${id}`);
+  const list = readList<StudioVideo>(STORE_KEYS.videos);
+  writeList(STORE_KEYS.videos, [vid, ...list]);
+  if (!isPrivileged) {
+    pushAdminNotification({
+      type: 'approval_request',
+      title: `Video Review: ${vid.title}`,
+      message: `@${user.username} submitted a YouTube showcase video.`,
+      targetKind: 'video',
+      targetId: vid.id,
+      senderUserId: user.id,
+      status: 'pending',
+    });
   }
+  return vid;
 }
 
 export async function createWikiFirestore(
@@ -1349,9 +749,9 @@ export async function createWikiFirestore(
   isPrivileged: boolean,
   input: { title: string; category: WikiCategory; summary: string; content: string }
 ): Promise<WikiArticle> {
-  const id = makeId('wiki');
-  const payload = {
-    id,
+  ensureLocalStoreSeeded();
+  const article: WikiArticle = {
+    id: makeLocalId('wiki'),
     title: input.title.trim().slice(0, 120),
     category: input.category,
     summary: input.summary.trim().slice(0, 260),
@@ -1359,32 +759,40 @@ export async function createWikiFirestore(
     authorId: user.id,
     authorName: user.name.slice(0, 60),
     authorUsername: user.username.slice(0, 32),
-    status: (isPrivileged ? 'approved' : 'pending') as WikiArticle['status'],
-    createdAt: serverTimestamp(),
+    status: isPrivileged ? 'approved' : 'pending',
+    createdAt: new Date().toISOString(),
   };
-  try {
-    await setDoc(doc(db, 'wikiArticles', id), payload);
-    return docToWiki(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `wikiArticles/${id}`);
+  const list = readList<WikiArticle>(STORE_KEYS.wiki);
+  writeList(STORE_KEYS.wiki, [article, ...list]);
+  if (!isPrivileged) {
+    pushAdminNotification({
+      type: 'approval_request',
+      title: `Wiki Review: ${article.title}`,
+      message: `@${user.username} submitted a new Wiki guide.`,
+      targetKind: 'wiki',
+      targetId: article.id,
+      senderUserId: user.id,
+      status: 'pending',
+    });
   }
+  return article;
 }
 
 export async function deleteWikiFirestore(articleId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'wikiArticles', articleId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `wikiArticles/${articleId}`);
-  }
+  const list = readList<WikiArticle>(STORE_KEYS.wiki);
+  writeList(
+    STORE_KEYS.wiki,
+    list.filter((w) => w.id !== articleId)
+  );
 }
 
 export async function applyYouTuberFirestore(
   user: StudioUserPublic,
   input: { channelUrl: string; subscriberCount: number; zayroVideoUrl: string; videoViewsCount: number }
 ): Promise<YouTuberApplication> {
-  const id = makeId('ytapp');
-  const payload = {
-    id,
+  ensureLocalStoreSeeded();
+  const app: YouTuberApplication = {
+    id: makeLocalId('ytapp'),
     userId: user.id,
     username: user.username.slice(0, 32),
     displayName: user.name.slice(0, 60),
@@ -1392,41 +800,52 @@ export async function applyYouTuberFirestore(
     subscriberCount: Math.max(500, Math.floor(input.subscriberCount)),
     zayroVideoUrl: input.zayroVideoUrl.trim().slice(0, 300),
     videoViewsCount: Math.max(2000, Math.floor(input.videoViewsCount)),
-    status: 'pending' as const,
-    createdAt: serverTimestamp(),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
   };
-  try {
-    await setDoc(doc(db, 'youtuberApplications', id), payload);
-    return docToYouTuberApp(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `youtuberApplications/${id}`);
-  }
+  const list = readList<YouTuberApplication>(STORE_KEYS.youtuberApps);
+  writeList(STORE_KEYS.youtuberApps, [app, ...list]);
+  pushAdminNotification({
+    type: 'approval_request',
+    title: `YouTuber Rank App: @${user.username}`,
+    message: `Submitted channel with ${app.subscriberCount.toLocaleString()} subs.`,
+    targetKind: 'youtuber',
+    targetId: app.id,
+    senderUserId: user.id,
+    status: 'pending',
+  });
+  return app;
 }
 
 export async function applyTextureGenFirestore(
   user: StudioUserPublic,
   input: { bloxdUsername: string; gemsAmount: number; proofImageUrl?: string; note?: string }
 ): Promise<TextureGenApplication> {
-  const id = makeId('texapp');
-  const payload: Record<string, unknown> = {
-    id,
+  ensureLocalStoreSeeded();
+  const app: TextureGenApplication = {
+    id: makeLocalId('texapp'),
     userId: user.id,
     username: user.username.slice(0, 32),
     displayName: user.name.slice(0, 60),
     bloxdUsername: input.bloxdUsername.trim().slice(0, 40),
     gemsAmount: Math.max(1, Math.floor(input.gemsAmount)),
-    status: 'pending' as const,
-    createdAt: serverTimestamp(),
+    proofImageUrl: input.proofImageUrl ? input.proofImageUrl.slice(0, 400000) : undefined,
+    note: input.note ? input.note.trim().slice(0, 300) : undefined,
+    status: 'pending',
+    createdAt: new Date().toISOString(),
   };
-  if (input.proofImageUrl) payload.proofImageUrl = input.proofImageUrl.slice(0, 400000);
-  if (input.note) payload.note = input.note.trim().slice(0, 300);
-
-  try {
-    await setDoc(doc(db, 'textureGenApplications', id), payload);
-    return docToTextureGenApp(id, { ...payload, createdAt: new Date().toISOString() });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `textureGenApplications/${id}`);
-  }
+  const list = readList<TextureGenApplication>(STORE_KEYS.textureGenApps);
+  writeList(STORE_KEYS.textureGenApps, [app, ...list]);
+  pushAdminNotification({
+    type: 'approval_request',
+    title: `Texture Gen App: @${user.username}`,
+    message: `Bloxd IGN: ${app.bloxdUsername} · ${app.gemsAmount} gems`,
+    targetKind: 'texture-gen',
+    targetId: app.id,
+    senderUserId: user.id,
+    status: 'pending',
+  });
+  return app;
 }
 
 export async function moderateItemFirestore(
@@ -1434,48 +853,39 @@ export async function moderateItemFirestore(
   id: string,
   decision: 'approved' | 'rejected'
 ): Promise<Record<string, unknown>> {
-  const colName =
+  const key =
     kind === 'pack'
-      ? 'packs'
+      ? STORE_KEYS.packs
       : kind === 'video'
-        ? 'videos'
+        ? STORE_KEYS.videos
         : kind === 'wiki'
-          ? 'wikiArticles'
+          ? STORE_KEYS.wiki
           : kind === 'youtuber'
-            ? 'youtuberApplications'
-            : 'textureGenApplications';
-  const ref = doc(db, colName, id);
-  try {
-    await updateDoc(ref, { status: decision });
-    const snap = await getDoc(ref);
-    const data = (snap.data() || {}) as Record<string, unknown>;
+            ? STORE_KEYS.youtuberApps
+            : STORE_KEYS.textureGenApps;
 
-    if (decision === 'approved' && (kind === 'youtuber' || kind === 'texture-gen')) {
-      const targetUserId = String(data.userId || '');
-      const grantRankId = kind === 'youtuber' ? 'rank-youtuber' : 'rank-texture-gen';
-      if (targetUserId) {
-        const uRef = doc(db, 'publicProfiles', targetUserId);
-        const uSnap = await getDoc(uRef);
-        if (uSnap.exists()) {
-          const curRanks = Array.isArray(uSnap.data().rankIds)
-            ? (uSnap.data().rankIds as string[])
-            : [];
-          await updateDoc(uRef, {
-            rankIds: Array.from(new Set([...curRanks, grantRankId])),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
+  const list = readList<Record<string, unknown>>(key);
+  const idx = list.findIndex((item) => String(item.id) === id);
+  if (idx < 0) return {};
+
+  const updated: Record<string, unknown> = { ...list[idx], status: decision };
+  const next = [...list];
+  next[idx] = updated;
+  writeList(key, next);
+
+  if (decision === 'approved' && (kind === 'youtuber' || kind === 'texture-gen')) {
+    const targetUserId = String(updated.userId || '');
+    const grantRankId = kind === 'youtuber' ? 'rank-youtuber' : 'rank-texture-gen';
+    const member = targetUserId ? getMemberById(targetUserId) : null;
+    if (member) {
+      upsertMember({
+        ...member,
+        rankIds: Array.from(new Set([...member.rankIds, grantRankId])),
+      });
     }
-
-    if (kind === 'pack') return docToPack(id, data) as unknown as Record<string, unknown>;
-    if (kind === 'video') return docToVideo(id, data) as unknown as Record<string, unknown>;
-    if (kind === 'wiki') return docToWiki(id, data) as unknown as Record<string, unknown>;
-    if (kind === 'youtuber') return docToYouTuberApp(id, data) as unknown as Record<string, unknown>;
-    return docToTextureGenApp(id, data) as unknown as Record<string, unknown>;
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `${colName}/${id}`);
   }
+
+  return updated;
 }
 
 export async function createRankFirestore(input: {
@@ -1484,77 +894,42 @@ export async function createRankFirestore(input: {
   iconUrl?: string;
   permissions: RankPermissions;
 }): Promise<RankDefinition> {
-  const id = makeId('rank');
-  const payload: Record<string, unknown> = {
-    id,
+  ensureLocalStoreSeeded();
+  const rank: RankDefinition = {
+    id: makeLocalId('rank'),
     name: input.name.trim().slice(0, 32),
     color: input.color,
+    iconUrl: input.iconUrl ? input.iconUrl.slice(0, 180000) : undefined,
     isSystem: false,
-    isPublic: true,
     permissions: input.permissions,
   };
-  if (input.iconUrl) payload.iconUrl = input.iconUrl.slice(0, 180000);
-  try {
-    await setDoc(doc(db, 'ranks', id), payload);
-    return {
-      id,
-      name: payload.name as string,
-      color: input.color,
-      iconUrl: input.iconUrl,
-      isSystem: false,
-      permissions: input.permissions,
-    };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `ranks/${id}`);
-  }
+  const list = readList<RankDefinition>(STORE_KEYS.ranks);
+  writeList(STORE_KEYS.ranks, [...list, rank]);
+  return rank;
 }
 
 export async function deleteRankFirestore(rankId: string): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'ranks', rankId));
-  } catch (err) {
-    handleFirestoreError(err, OperationType.DELETE, `ranks/${rankId}`);
-  }
+  const list = readList<RankDefinition>(STORE_KEYS.ranks);
+  writeList(
+    STORE_KEYS.ranks,
+    list.filter((r) => r.id !== rankId || r.isSystem)
+  );
 }
 
 export async function setMemberRanksFirestore(
-  actingUserId: string,
+  _actingUserId: string,
   targetMember: StudioUserPublic,
   nextRankIds: string[],
-  allRanks: RankDefinition[]
+  _allRanks: RankDefinition[]
 ): Promise<StudioUserPublic> {
-  try {
-    const cleanRankIds = Array.from(new Set(nextRankIds)).slice(0, 20);
-    await updateDoc(doc(db, 'publicProfiles', targetMember.id), {
-      rankIds: cleanRankIds,
-      updatedAt: serverTimestamp(),
-    });
-
-    // Keep /admins marker synchronized with rank permissions
-    const shouldBeAdmin =
-      targetMember.isOwner ||
-      cleanRankIds.some((rid) => allRanks.find((r) => r.id === rid)?.permissions.isAdmin);
-    if (!targetMember.isOwner) {
-      const adminRef = doc(db, 'admins', targetMember.id);
-      if (shouldBeAdmin) {
-        await setDoc(adminRef, {
-          uid: targetMember.id,
-          grantedBy: actingUserId,
-          createdAt: serverTimestamp(),
-        }).catch(() => {});
-      } else {
-        await deleteDoc(adminRef).catch(() => {});
-      }
-    }
-
-    return { ...targetMember, rankIds: cleanRankIds };
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `publicProfiles/${targetMember.id}`);
-  }
+  const cleanRankIds = Array.from(new Set(nextRankIds)).slice(0, 20);
+  const updated = { ...targetMember, rankIds: cleanRankIds };
+  upsertMember(updated);
+  return updated;
 }
 
 // ============================================================
-// 7. Giveaway Spin Wheels (Real-Time Firestore Sync)
+// 7. Giveaway Spin Wheels (Local Reactive State)
 // ============================================================
 export async function createSpinWheelFirestore(
   host: StudioUserPublic,
@@ -1566,77 +941,78 @@ export async function createSpinWheelFirestore(
     wheelBackgroundColor?: string;
   }
 ): Promise<SpinWheelItem> {
-  const id = makeId('wheel');
+  ensureLocalStoreSeeded();
+  const nowIso = new Date().toISOString();
   const entries = input.initialNames.slice(0, 200).map((name, idx) => ({
     id: `e-${Date.now()}-${idx}`,
     username: name.slice(0, 40),
     packName: input.packs[0] || 'Winner Prize',
     addedByAdmin: true,
-    createdAt: new Date().toISOString(),
+    createdAt: nowIso,
   }));
-  const payload: Record<string, unknown> = {
-    id,
+  const wheel: SpinWheelItem = {
+    id: makeLocalId('wheel'),
     title: input.title.trim().slice(0, 100),
     status: 'open',
     hostUserId: host.id,
     hostUsername: host.username.slice(0, 32),
+    wheelBackgroundUrl: input.wheelBackgroundUrl ? input.wheelBackgroundUrl.slice(0, 250000) : undefined,
+    wheelBackgroundColor: input.wheelBackgroundColor ? input.wheelBackgroundColor.slice(0, 32) : undefined,
     packs: input.packs.slice(0, 50),
     entries,
     spinSeq: 0,
     winnerIndex: null,
     lastWinner: null,
-    isPublic: true,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
+    createdAt: nowIso,
+    updatedAt: nowIso,
   };
-  if (input.wheelBackgroundUrl) payload.wheelBackgroundUrl = input.wheelBackgroundUrl.slice(0, 250000);
-  if (input.wheelBackgroundColor) payload.wheelBackgroundColor = input.wheelBackgroundColor.slice(0, 32);
-
-  try {
-    await setDoc(doc(db, 'spinWheels', id), payload);
-    const nowIso = new Date().toISOString();
-    return docToSpinWheel(id, { ...payload, createdAt: nowIso, updatedAt: nowIso });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, `spinWheels/${id}`);
-  }
+  const list = readList<SpinWheelItem>(STORE_KEYS.spinWheels);
+  writeList(STORE_KEYS.spinWheels, [wheel, ...list]);
+  return wheel;
 }
 
 export async function updateSpinWheelDoc(
   wheelId: string,
   updates: Record<string, unknown>
 ): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'spinWheels', wheelId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `spinWheels/${wheelId}`);
-  }
+  const list = readList<SpinWheelItem>(STORE_KEYS.spinWheels);
+  const idx = list.findIndex((w) => w.id === wheelId);
+  if (idx < 0) return;
+  const next = [...list];
+  next[idx] = {
+    ...next[idx],
+    ...updates,
+    updatedAt: new Date().toISOString(),
+  } as SpinWheelItem;
+  writeList(STORE_KEYS.spinWheels, next);
 }
 
 // ============================================================
 // 8. Notifications & Leaderboards
 // ============================================================
 export async function markNotificationReadFirestore(notifId: string, uid: string): Promise<void> {
-  const ref = doc(db, 'notifications', notifId);
-  try {
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return;
-    const readBy = Array.isArray(snap.data().readBy) ? (snap.data().readBy as string[]) : [];
-    if (readBy.includes(uid)) return;
-    await updateDoc(ref, { readBy: [...readBy, uid].slice(-200) });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.UPDATE, `notifications/${notifId}`);
-  }
+  const list = readList<StudioNotification>(STORE_KEYS.notifications);
+  const idx = list.findIndex((n) => n.id === notifId);
+  if (idx < 0) return;
+  const readBy = list[idx].readBy || [];
+  if (readBy.includes(uid)) return;
+  const next = [...list];
+  next[idx] = { ...next[idx], readBy: [...readBy, uid].slice(-200) };
+  writeList(STORE_KEYS.notifications, next);
 }
 
 export async function markAllNotificationsReadFirestore(
   notifs: StudioNotification[],
   uid: string
 ): Promise<void> {
-  const unread = notifs.filter((n) => !n.readBy.includes(uid)).slice(0, 50);
-  await Promise.all(unread.map((n) => markNotificationReadFirestore(n.id, uid).catch(() => {})));
+  const ids = new Set(notifs.map((n) => n.id));
+  const list = readList<StudioNotification>(STORE_KEYS.notifications);
+  const next = list.map((n) =>
+    ids.has(n.id) && !n.readBy.includes(uid)
+      ? { ...n, readBy: [...n.readBy, uid].slice(-200) }
+      : n
+  );
+  writeList(STORE_KEYS.notifications, next);
 }
 
 export async function submitLeaderboardScoreFirestore(
@@ -1645,23 +1021,35 @@ export async function submitLeaderboardScoreFirestore(
   score: number,
   diamonds: number
 ): Promise<void> {
-  const ref = doc(db, collectionName, user.id);
-  try {
-    const snap = await getDoc(ref);
-    const prevBest = snap.exists() ? Number(snap.data().score) || 0 : 0;
-    const prevDiamonds = snap.exists() ? Number(snap.data().diamonds) || 0 : 0;
-    if (score >= prevBest || !snap.exists()) {
-      await setDoc(ref, {
+  ensureLocalStoreSeeded();
+  const key = collectionName === 'leaderboard' ? STORE_KEYS.leaderboard : STORE_KEYS.melonLeaderboard;
+  const list = readList<LeaderboardEntry>(key);
+  const idx = list.findIndex((e) => e.uid === user.id || e.id === user.id);
+  const nowIso = new Date().toISOString();
+  if (idx >= 0) {
+    const prev = list[idx];
+    if (score >= prev.score) {
+      const next = [...list];
+      next[idx] = {
+        ...prev,
+        username: user.username.slice(0, 32),
+        score: Math.max(prev.score, Math.floor(score)),
+        diamonds: Math.max(prev.diamonds, Math.floor(diamonds)),
+        updatedAt: nowIso,
+      };
+      writeList(key, next);
+    }
+  } else {
+    writeList(key, [
+      ...list,
+      {
         id: user.id,
         uid: user.id,
         username: user.username.slice(0, 32),
-        score: Math.max(prevBest, Math.floor(score)),
-        diamonds: Math.max(prevDiamonds, Math.floor(diamonds)),
-        isPublic: true,
-        updatedAt: serverTimestamp(),
-      });
-    }
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, `${collectionName}/${user.id}`);
+        score: Math.floor(score),
+        diamonds: Math.floor(diamonds),
+        updatedAt: nowIso,
+      },
+    ]);
   }
 }

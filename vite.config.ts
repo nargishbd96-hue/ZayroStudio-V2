@@ -95,9 +95,6 @@ export default defineConfig(() => {
             if (id.includes('node_modules/three/') || id.includes('node_modules/@types/three/')) {
               return 'vendor-three';
             }
-            if (id.includes('node_modules/firebase/') || id.includes('node_modules/@firebase/')) {
-              return 'vendor-firebase';
-            }
             if (id.includes('node_modules/lucide-react/')) {
               return 'vendor-icons';
             }

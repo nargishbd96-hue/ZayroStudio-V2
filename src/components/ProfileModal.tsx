@@ -41,11 +41,8 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
     studioUser,
     ranks,
     permissions,
-    firebaseUser,
     logoutStudio,
     updateStudioProfile,
-    linkFirebaseGoogle,
-    unlinkFirebaseGoogle,
   } = useAuth();
 
   const [name, setName] = useState('');
@@ -372,38 +369,19 @@ export const ProfileModal: React.FC<ProfileModalProps> = ({
             </div>
           </form>
 
-          {/* Optional Firebase Cloud Profile Memory Sync */}
+          {/* Standalone Local Storage Profile Info */}
           <div className="p-4 rounded-xl bg-slate-950/50 border border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-3">
-              <Cloud className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
+              <Cloud className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div>
                 <div className="text-xs font-semibold text-slate-100">
-                  Firebase Cloud Profile Memory
+                  Standalone Browser Storage
                 </div>
                 <div className="text-xs text-slate-400 mt-0.5">
-                  {firebaseUser
-                    ? `Synced to Firestore (${firebaseUser.email})`
-                    : 'Link Google to mirror your bio, trophies, and stats to Firestore.'}
+                  Your profile, trophies, XP, posts, packs, and chats are saved directly in this browser (localStorage &amp; IndexedDB) — no server required.
                 </div>
               </div>
             </div>
-            {firebaseUser ? (
-              <button
-                type="button"
-                onClick={unlinkFirebaseGoogle}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-slate-300 hover:text-slate-100 whitespace-nowrap shrink-0"
-              >
-                Disconnect Cloud
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={linkFirebaseGoogle}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 border border-slate-700 text-xs font-medium text-cyan-300 hover:bg-slate-700 whitespace-nowrap shrink-0"
-              >
-                Link Google Backup
-              </button>
-            )}
           </div>
 
           {/* Trophies */}
