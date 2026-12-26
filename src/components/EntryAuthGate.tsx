@@ -58,31 +58,33 @@ export const EntryAuthGate: React.FC<EntryAuthGateProps> = ({ onOpenSpecialStand
   };
 
   return (
-    <div className="min-h-screen bg-[#070b0e]/35 text-slate-100 flex flex-col">
-      <div className="w-full px-4 sm:px-8 h-14 flex items-center justify-between gap-3 bg-[#080e14]/90 border-b border-white/[0.08] shrink-0">
-        <div className="flex items-center gap-2">
+    <div className="app-stage bg-[#050a10]/55 text-slate-100">
+      <div className="app-aspect-frame bg-[#070b0e]/90">
+      <div className="w-full px-3 sm:px-6 h-12 sm:h-14 flex items-center justify-between gap-2 bg-[#080e14]/95 border-b border-white/[0.08] shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
             type="button"
             onClick={returnToConnectionGate}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
             <span>Back</span>
           </button>
           <button
             type="button"
             onClick={enterOfflineMode}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-xs font-semibold text-amber-300 whitespace-nowrap shrink-0"
           >
-            <WifiOff className="w-3.5 h-3.5" />
-            <span>Switch to Offline Mode</span>
+            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden sm:inline">Switch to Offline Mode</span>
+            <span className="sm:hidden">Offline</span>
           </button>
         </div>
         <TopCornerUtilityActions compact />
       </div>
 
-      <div className="flex-1 flex items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-[#0c1419]/92 backdrop-blur-md border-2 border-slate-700/80 rounded-xl overflow-hidden shadow-2xl">
+      <div className="flex-1 min-h-0 smooth-scroll flex items-start sm:items-center justify-center p-3 sm:p-5">
+        <div className="w-full max-w-4xl grid grid-cols-1 lg:grid-cols-12 bg-[#0c1419]/92 backdrop-blur-md border-2 border-slate-700/80 rounded-xl overflow-hidden shadow-2xl my-auto">
           {/* Left Studio Visual Column */}
           <div className="lg:col-span-5 relative bg-[#080e12]/90 p-6 sm:p-8 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-emerald-950/80">
             <div className="space-y-4">
@@ -277,6 +279,7 @@ export const EntryAuthGate: React.FC<EntryAuthGateProps> = ({ onOpenSpecialStand
             )}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

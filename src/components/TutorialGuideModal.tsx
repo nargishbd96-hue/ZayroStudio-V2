@@ -8,11 +8,16 @@ import {
   Globe,
   Laptop,
   Lightbulb,
+  Link2,
   Search,
   Smartphone,
   WifiOff,
   X,
 } from 'lucide-react';
+import {
+  ZAYRO_URL_DIRECTORY,
+  ZayroUrlEntry,
+} from '../lib/zayroProtocol';
 import {
   MOBILE_TUTORIAL_SECTIONS,
   TUTORIAL_PATH_COMBINATIONS,
@@ -47,14 +52,25 @@ const STATUS_CLASS_MAP: Record<TutorialRouteCombination['statusTag'], string> = 
   'Owner / Admin': 'text-violet-300 bg-violet-500/12 border-violet-500/35',
 };
 
+const URL_CATEGORIES: Array<'All' | ZayroUrlEntry['category']> = [
+  'All',
+  'Mode & Hubs',
+  'BloxdCut 3D Suite',
+  'Bloxd Studio',
+  'Zayro Studio',
+  'Games Hub',
+  'Individual Games',
+];
+
 export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
   open,
   onClose,
   onDownloaded,
 }) => {
-  const [activeGuide, setActiveGuide] = useState<'routes' | 'mobile'>('routes');
+  const [activeGuide, setActiveGuide] = useState<'routes' | 'urls' | 'mobile'>('routes');
   const [modeFilter, setModeFilter] = useState<'All' | TutorialModeKey>('All');
   const [hubFilter, setHubFilter] = useState<'All' | TutorialHubKey>('All');
+  const [urlCategoryFilter, setUrlCategoryFilter] = useState<'All' | ZayroUrlEntry['category']>('All');
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -82,16 +98,31 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
     });
   }, [modeFilter, hubFilter, query]);
 
+  const filteredUrls = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    return ZAYRO_URL_DIRECTORY.filter((entry) => {
+      if (urlCategoryFilter !== 'All' && entry.category !== urlCategoryFilter) return false;
+      if (terms.length === 0) return true;
+      const hay = `${entry.url} ${entry.label} ${entry.description} ${entry.category} ${(entry.aliases || []).join(' ')}`.toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    });
+  }, [urlCategoryFilter, query]);
+
   if (!open) return null;
 
-  const handleCopyPath = async (item: TutorialRouteCombination) => {
+  const handleCopyText = async (id: string, text: string) => {
     try {
-      await navigator.clipboard.writeText(item.path);
-      setCopiedId(item.id);
-      window.setTimeout(() => setCopiedId((prev) => (prev === item.id ? null : prev)), 1500);
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1500);
     } catch {
       // ignore clipboard restriction
     }
+  };
+
+  const handleCopyPath = async (item: TutorialRouteCombination) => {
+    await handleCopyText(item.id, item.path);
   };
 
   const handleDownloadFull = () => {
@@ -122,6 +153,8 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
             <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#00e5ff]/15 border border-[#00e5ff]/40 flex items-center justify-center shrink-0">
               {activeGuide === 'mobile' ? (
                 <Smartphone className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#00e5ff]" />
+              ) : activeGuide === 'urls' ? (
+                <Link2 className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-emerald-400" />
               ) : (
                 <BookText className="w-4.5 h-4.5 sm:w-5 sm:h-5 text-[#00e5ff]" />
               )}
@@ -130,12 +163,16 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
               <h2 className="font-display text-sm sm:text-lg font-bold text-white truncate">
                 {activeGuide === 'mobile'
                   ? 'Mobile Tutorial (9:16 Guide)'
-                  : 'Tutorial Box — All Routes'}
+                  : activeGuide === 'urls'
+                    ? 'Direct zayro:// URL Directory'
+                    : 'Tutorial Box — All Routes'}
               </h2>
               <p className="text-[11px] sm:text-xs text-slate-400 truncate">
                 {activeGuide === 'mobile'
                   ? `${MOBILE_TUTORIAL_SECTIONS.length} touch guides for Android & iPhone`
-                  : `${counts.all} route combinations · Offline, Online & .EXE`}
+                  : activeGuide === 'urls'
+                    ? `${ZAYRO_URL_DIRECTORY.length} direct URLs — type in the URL bar above Search`
+                    : `${counts.all} route combinations · Offline, Online & .EXE`}
               </p>
             </div>
           </div>
@@ -163,12 +200,12 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
           </div>
         </div>
 
-        {/* Dedicated Guide Switcher: Full Map vs Mobile Tutorial */}
-        <div className="px-3.5 sm:px-6 py-2.5 bg-[#0b131c] border-b border-white/[0.08] flex items-center gap-2 shrink-0">
+        {/* Dedicated Guide Switcher: Full Map vs zayro:// URLs vs Mobile Tutorial */}
+        <div className="px-3.5 sm:px-6 py-2.5 bg-[#0b131c] border-b border-white/[0.08] flex items-center gap-2 overflow-x-auto no-scrollbar shrink-0">
           <button
             type="button"
             onClick={() => setActiveGuide('routes')}
-            className={`tap-smooth flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border whitespace-nowrap ${
+            className={`tap-smooth flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 ${
               activeGuide === 'routes'
                 ? 'bg-emerald-500 border-emerald-400 text-slate-950'
                 : 'bg-[#101a24] border-white/[0.08] text-slate-300 hover:text-white'
@@ -179,8 +216,20 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setActiveGuide('urls')}
+            className={`tap-smooth flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 ${
+              activeGuide === 'urls'
+                ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 border-emerald-200 text-slate-950'
+                : 'bg-[#101a24] border-white/[0.08] text-emerald-300 hover:border-emerald-400/50'
+            }`}
+          >
+            <Link2 className="w-3.5 h-3.5 shrink-0" />
+            <span>zayro:// URLs ({ZAYRO_URL_DIRECTORY.length})</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveGuide('mobile')}
-            className={`tap-smooth flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border whitespace-nowrap ${
+            className={`tap-smooth flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold border whitespace-nowrap shrink-0 ${
               activeGuide === 'mobile'
                 ? 'bg-[#00e5ff] border-[#49efff] text-slate-950'
                 : 'bg-[#101a24] border-white/[0.08] text-cyan-200 hover:border-[#00e5ff]/45'
@@ -242,6 +291,116 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
               ))}
             </div>
           </div>
+        ) : activeGuide === 'urls' ? (
+          <>
+            <div className="px-3.5 sm:px-6 py-3 bg-[#0b131c] border-b border-white/[0.07] space-y-2.5 shrink-0">
+              <div className="rounded-xl bg-gradient-to-r from-[#091f1b] via-[#0a1b24] to-[#0a1929] border border-emerald-400/35 px-3.5 py-2.5 text-[11px] sm:text-xs text-slate-200">
+                Type or paste any URL into the <strong className="text-emerald-300">zayro:// URL Bar</strong> directly above the Search box to jump straight to that tool or game. Example:{' '}
+                <code className="font-mono text-emerald-300 break-all">
+                  zayro://offline_mode/bloxd_studio/creator_studio/texture_maker
+                </code>
+              </div>
+
+              <div className="relative">
+                <Search className="w-4 h-4 text-emerald-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search zayro:// URLs... (texture_maker, ludo_king, skin_converter)"
+                  className="w-full h-10 pl-9 pr-8 rounded-lg bg-[#070d14] border border-emerald-500/25 focus:border-emerald-400/70 focus:outline-none text-xs sm:text-sm text-slate-100 placeholder:text-slate-500"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => setQuery('')}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                    aria-label="Clear filter"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                {URL_CATEGORIES.map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setUrlCategoryFilter(cat)}
+                    className={`tap-smooth px-2.5 py-1 rounded-md text-[11px] font-semibold border whitespace-nowrap shrink-0 ${
+                      urlCategoryFilter === cat
+                        ? 'bg-emerald-400 border-emerald-300 text-slate-950 font-bold'
+                        : 'bg-[#081018] border-white/[0.08] text-slate-400 hover:text-slate-100'
+                    }`}
+                  >
+                    {cat === 'All' ? 'All URLs' : cat}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 smooth-scroll p-3.5 sm:p-5 space-y-2">
+              {filteredUrls.length === 0 ? (
+                <div className="py-12 text-center space-y-2 text-slate-400 text-sm">
+                  <p>No URLs matched "{query}".</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery('');
+                      setUrlCategoryFilter('All');
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#14212e] text-xs font-semibold text-emerald-300"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
+              ) : (
+                filteredUrls.map((entry) => {
+                  const isCopied = copiedId === entry.id;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="rounded-xl bg-[#0d1620] border border-white/[0.08] hover:border-emerald-400/40 px-3 sm:px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition-colors"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-mono text-[11px] sm:text-xs font-bold text-emerald-300 break-all">
+                          {entry.url}
+                        </div>
+                        <div className="text-[11px] text-slate-300 font-semibold">
+                          {entry.label}
+                          <span className="text-slate-500 font-normal"> · {entry.description}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
+                        <span className="px-2 py-0.5 rounded text-[10px] font-mono border border-cyan-500/30 bg-cyan-500/10 text-cyan-200 whitespace-nowrap">
+                          {entry.category}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyText(entry.id, entry.url)}
+                          className="tap-smooth inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#14202d] hover:bg-[#1b2c3d] border border-white/[0.08] text-[11px] font-medium text-slate-200 whitespace-nowrap"
+                          title="Copy zayro:// URL"
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              <span className="text-emerald-300">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3 text-slate-400" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </>
         ) : (
           <>
             {/* Search + Filter Controls */}
@@ -434,6 +593,11 @@ export const TutorialGuideModal: React.FC<TutorialGuideModalProps> = ({
             {activeGuide === 'mobile' ? (
               <>
                 <strong className="text-white font-mono">{MOBILE_TUTORIAL_SECTIONS.length}</strong> mobile sections · 9:16 &amp; 16:9 ready
+              </>
+            ) : activeGuide === 'urls' ? (
+              <>
+                Showing <strong className="text-white font-mono">{filteredUrls.length}</strong> /{' '}
+                <strong className="text-white font-mono">{ZAYRO_URL_DIRECTORY.length}</strong> zayro:// URLs
               </>
             ) : (
               <>

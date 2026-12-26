@@ -2,11 +2,14 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   Gamepad2,
+  Globe,
   Maximize2,
   Minimize2,
   Play,
+  Radio,
   RotateCcw,
   Search,
+  Sparkles,
   Star,
   Volume2,
   VolumeX,
@@ -20,6 +23,7 @@ import {
   getZayroHighScore,
 } from './zayroGamesMeta';
 import { isZayroAudioMuted, setZayroAudioMuted } from './zayroAudio';
+import { recordGameLaunch } from '../lib/studioAnalytics';
 import { ProReflexAimTrainer } from './ProReflexAimTrainer';
 import { NeonCubeDashGame } from './NeonCubeDashGame';
 import { GalacticDefenderGame } from './GalacticDefenderGame';
@@ -38,7 +42,8 @@ import { OfflineChessGame } from './OfflineChessGame';
 import { OfflineLaserAimGame } from './OfflineLaserAimGame';
 import { OfflinePartyDuelGame } from './OfflinePartyDuelGame';
 
-const CATEGORIES: ('All' | ZayroGameCategory)[] = ['All', 'Board', 'Aim', 'Strategy', 'Action', '3D', 'Rhythm', '.io'];
+type PortalFilter = 'All' | 'Online MP' | ZayroGameCategory;
+const CATEGORIES: PortalFilter[] = ['All', 'Online MP', 'Board', 'Aim', 'Strategy', 'Action', '3D', 'Rhythm', '.io'];
 
 const GameThumbCanvas: React.FC<{ game: ZayroGameMeta }> = ({ game }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
@@ -50,7 +55,7 @@ const GameThumbCanvas: React.FC<{ game: ZayroGameMeta }> = ({ game }) => {
       ref={ref}
       width={640}
       height={360}
-      className="w-full aspect-video object-cover block transition-transform duration-300 ease-out group-hover:scale-[1.045]"
+      className="w-full aspect-video object-cover block transition-transform duration-500 ease-out group-hover:scale-[1.06]"
     />
   );
 };
@@ -77,25 +82,49 @@ function renderGameById(id: ZayroGameId, keyNonce: number): React.ReactNode {
   }
 }
 
-export const ZayroGamesPortal: React.FC = () => {
+export interface ZayroGamesPortalProps {
+  requestedGame?: { gameId: ZayroGameId; nonce: number } | null;
+}
+
+export const ZayroGamesPortal: React.FC<ZayroGamesPortalProps> = ({ requestedGame }) => {
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<'All' | ZayroGameCategory>('All');
+  const [category, setCategory] = useState<PortalFilter>('All');
   const [activeGame, setActiveGame] = useState<ZayroGameMeta | null>(null);
   const [restartNonce, setRestartNonce] = useState(0);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [muted, setMuted] = useState(() => isZayroAudioMuted());
   const theaterRef = useRef<HTMLDivElement | null>(null);
 
+  useEffect(() => {
+    if (!requestedGame) return;
+    const match = ZAYRO_GAMES.find((g) => g.id === requestedGame.gameId);
+    if (match) {
+      recordGameLaunch(match.title);
+      setRestartNonce((n) => n + 1);
+      setActiveGame(match);
+    }
+  }, [requestedGame]);
+
+  const onlineMpCount = useMemo(
+    () => ZAYRO_GAMES.filter((g) => g.supportsOnlineMp).length,
+    []
+  );
+
   const filteredGames = useMemo(() => {
     const q = query.trim().toLowerCase();
     return ZAYRO_GAMES.filter((g) => {
-      if (category !== 'All' && g.category !== category) return false;
+      if (category === 'Online MP') {
+        if (!g.supportsOnlineMp) return false;
+      } else if (category !== 'All' && g.category !== category) {
+        return false;
+      }
       if (!q) return true;
       return (
         g.title.toLowerCase().includes(q) ||
         g.subtitle.toLowerCase().includes(q) ||
         g.category.toLowerCase().includes(q) ||
-        g.description.toLowerCase().includes(q)
+        g.description.toLowerCase().includes(q) ||
+        (g.supportsOnlineMp && 'online multiplayer p2p room'.includes(q))
       );
     });
   }, [query, category]);
@@ -126,51 +155,72 @@ export const ZayroGamesPortal: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Crisp Portal Header & Mobile-Scrollable Filter Bar */}
-      <div className="rounded-2xl bg-[#070d16]/95 border border-cyan-500/25 p-3.5 sm:p-4 space-y-3 shadow-xl">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Aurora Neon Hero Header & Mobile-Scrollable Filter Bar */}
+      <div className="relative overflow-hidden rounded-2xl bg-[#070f1b]/95 border border-cyan-400/30 p-3.5 sm:p-5 space-y-3.5 shadow-[0_12px_48px_rgba(0,229,255,0.09)]">
+        {/* Layered ambient aurora backdrop */}
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_12%_10%,rgba(6,182,212,0.22),transparent_48%),radial-gradient(ellipse_at_88%_0%,rgba(168,85,247,0.22),transparent_46%),radial-gradient(ellipse_at_55%_100%,rgba(16,185,129,0.16),transparent_52%)]" />
+        <div className="pointer-events-none absolute inset-0 opacity-[0.18] bg-[linear-gradient(to_right,rgba(34,211,238,0.2)_1px,transparent_1px),linear-gradient(to_bottom,rgba(34,211,238,0.2)_1px,transparent_1px)] bg-[size:28px_28px]" />
+
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-400 via-emerald-400 to-purple-500 flex items-center justify-center shadow-lg shrink-0">
-              <Gamepad2 className="w-5 h-5 text-slate-950" />
+            <div className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-br from-cyan-400 via-emerald-400 to-fuchsia-500 flex items-center justify-center shadow-[0_0_24px_rgba(34,211,238,0.4)] shrink-0 ring-1 ring-white/25">
+              <Gamepad2 className="w-5 h-5 sm:w-6 sm:h-6 text-slate-950" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-base sm:text-xl font-bold text-white tracking-tight truncate">
-                Zayro Games Hub
-              </h2>
-              <p className="text-[11px] sm:text-xs text-slate-400 truncate">
-                {ZAYRO_GAMES.length} HD offline &amp; pass-and-play games · Touch &amp; PC ready
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base sm:text-xl font-bold text-white tracking-tight truncate">
+                  Zayro Games Hub
+                </h2>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-[10px] font-mono font-bold text-emerald-300 shrink-0">
+                  <Sparkles className="w-3 h-3" />
+                  {onlineMpCount} LIVE ONLINE MP
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-300/85 truncate mt-0.5">
+                {ZAYRO_GAMES.length} HD Games · Room-Code P2P Multiplayer &amp; 60 FPS Offline · PC &amp; Mobile
               </p>
             </div>
           </div>
 
           <div className="relative w-full sm:w-64 shrink-0">
-            <Search className="w-4 h-4 text-cyan-400/80 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-cyan-300/85 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search games..."
-              className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-950/90 border border-slate-700/80 text-xs sm:text-sm text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              placeholder="Search games or Online MP..."
+              className="w-full h-9 pl-9 pr-3 rounded-xl bg-slate-950/85 border border-cyan-500/25 text-xs sm:text-sm text-white placeholder:text-slate-400 focus:outline-none focus:border-cyan-400 focus:shadow-[0_0_16px_rgba(34,211,238,0.2)] transition-all"
             />
           </div>
         </div>
 
         {/* Horizontal Thumb-Scrollable Category Tabs */}
-        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+        <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {CATEGORIES.map((cat) => {
             const active = category === cat;
+            const isOnlineTab = cat === 'Online MP';
             return (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className={`tap-smooth px-3.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 ${
+                className={`tap-smooth inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap shrink-0 ${
                   active
-                    ? 'bg-cyan-400 border-cyan-300 text-slate-950 font-bold'
-                    : 'bg-slate-900/90 border-slate-800 text-slate-300 hover:border-slate-600'
+                    ? isOnlineTab
+                      ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 border-emerald-200 text-slate-950 font-bold shadow-[0_0_18px_rgba(16,185,129,0.4)]'
+                      : 'bg-cyan-400 border-cyan-300 text-slate-950 font-bold shadow-[0_0_14px_rgba(34,211,238,0.35)]'
+                    : isOnlineTab
+                      ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300 hover:border-emerald-400'
+                      : 'bg-slate-950/75 border-slate-800 text-slate-300 hover:border-slate-600'
                 }`}
               >
-                {cat}
+                {isOnlineTab && <Globe className="w-3.5 h-3.5" />}
+                <span>{cat}</span>
+                {isOnlineTab && (
+                  <span className={`font-mono text-[10px] ${active ? 'text-slate-900' : 'text-emerald-200'}`}>
+                    {onlineMpCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -179,7 +229,7 @@ export const ZayroGamesPortal: React.FC = () => {
 
       {/* High-Resolution Responsive Game Cards Grid */}
       {filteredGames.length === 0 ? (
-        <div className="py-16 text-center rounded-2xl bg-[#09111c] border border-slate-800 text-sm text-slate-400">
+        <div className="py-16 text-center rounded-2xl bg-[#09111c]/90 border border-slate-800 text-sm text-slate-400">
           No games matched "{query}".
         </div>
       ) : (
@@ -190,6 +240,7 @@ export const ZayroGamesPortal: React.FC = () => {
               <div
                 key={game.id}
                 onClick={() => {
+                  recordGameLaunch(game.title);
                   setRestartNonce((n) => n + 1);
                   setActiveGame(game);
                 }}
@@ -198,16 +249,30 @@ export const ZayroGamesPortal: React.FC = () => {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' || e.key === ' ') {
                     e.preventDefault();
+                    recordGameLaunch(game.title);
                     setRestartNonce((n) => n + 1);
                     setActiveGame(game);
                   }
                 }}
-                className="group tap-smooth cursor-pointer rounded-2xl bg-[#09111c] border border-slate-800/90 hover:border-cyan-400/65 overflow-hidden flex flex-col justify-between transition-transform duration-200 hover:-translate-y-1 shadow-xl"
+                className="group tap-smooth cursor-pointer rounded-2xl bg-gradient-to-b from-[#0b1524] to-[#08101b] border border-slate-800/90 hover:border-cyan-400/75 overflow-hidden flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)] hover:shadow-[0_16px_38px_rgba(6,182,212,0.18)]"
               >
                 <div>
-                  <div className="relative overflow-hidden border-b border-white/[0.06] bg-[#040912]">
+                  <div className="relative overflow-hidden border-b border-white/[0.08] bg-[#040912]">
                     <GameThumbCanvas game={game} />
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#09111c] via-[#09111c]/45 to-transparent" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-[#0b1524] via-[#0b1524]/50 to-transparent" />
+                    <div
+                      className="pointer-events-none absolute inset-0 opacity-0 group-hover:opacity-100 transition-opacity duration-300"
+                      style={{ boxShadow: `inset 0 0 38px ${game.accent}44` }}
+                    />
+
+                    {/* Crisp Online Multiplayer Live Badge */}
+                    {game.supportsOnlineMp && (
+                      <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-950/85 border border-emerald-400/65 text-[9px] font-mono font-extrabold text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.4)] backdrop-blur-sm">
+                        <Radio className="w-2.5 h-2.5 animate-pulse" />
+                        <span>{game.playerBadge || 'ONLINE MP'}</span>
+                      </div>
+                    )}
+
                     <div className="absolute bottom-2 left-3 right-3 flex items-center justify-between text-[10px] font-mono">
                       <span className="font-bold uppercase tracking-wider text-slate-100 drop-shadow">
                         {game.category}
@@ -234,7 +299,7 @@ export const ZayroGamesPortal: React.FC = () => {
                     {best > 0 ? `Best: ${best}` : game.subtitle}
                   </span>
                   <span
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-950 whitespace-nowrap shrink-0 shadow-md"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-slate-950 whitespace-nowrap shrink-0 shadow-lg transition-transform group-hover:scale-105"
                     style={{ backgroundColor: game.accent }}
                   >
                     <Play className="w-3 h-3 fill-slate-950" />
@@ -251,13 +316,13 @@ export const ZayroGamesPortal: React.FC = () => {
       {activeGame && (
         <div
           ref={theaterRef}
-          className="fixed inset-0 z-[90] h-full w-full bg-[#03060c] flex flex-col safe-pt safe-pb overflow-hidden"
+          className="fixed inset-0 z-[90] h-full w-full bg-[radial-gradient(ellipse_at_top,#0f2035_0%,#03060c_72%)] flex flex-col safe-pt safe-pb overflow-hidden"
           role="dialog"
           aria-modal="true"
           aria-label={activeGame.title}
         >
           {/* Player Top Bar */}
-          <div className="h-12 sm:h-14 shrink-0 px-2.5 sm:px-4 bg-[#08101a] border-b border-slate-800 flex items-center justify-between gap-2">
+          <div className="h-12 sm:h-14 shrink-0 px-2.5 sm:px-4 bg-[#07101c]/95 backdrop-blur-md border-b border-cyan-500/20 flex items-center justify-between gap-2 shadow-lg">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <button
                 type="button"
@@ -272,7 +337,15 @@ export const ZayroGamesPortal: React.FC = () => {
                 <span className="hidden sm:inline">Back to Hub</span>
               </button>
               <div className="min-w-0">
-                <div className="text-xs sm:text-sm font-bold text-white truncate">{activeGame.title}</div>
+                <div className="flex items-center gap-2">
+                  <div className="text-xs sm:text-sm font-bold text-white truncate">{activeGame.title}</div>
+                  {activeGame.supportsOnlineMp && (
+                    <span className="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/45 text-[9px] font-mono font-bold text-emerald-300 shrink-0">
+                      <Radio className="w-2.5 h-2.5 animate-pulse" />
+                      {activeGame.playerBadge || 'ONLINE MP'}
+                    </span>
+                  )}
+                </div>
                 <div className="hidden sm:block text-[10px] text-slate-400 truncate">{activeGame.controls}</div>
               </div>
             </div>
@@ -309,7 +382,7 @@ export const ZayroGamesPortal: React.FC = () => {
           </div>
 
           {/* Live Game Stage */}
-          <div className="flex-1 min-h-0 relative bg-[#03060c] overflow-hidden">
+          <div className="flex-1 min-h-0 relative bg-[radial-gradient(ellipse_at_center,#0b1728_0%,#03060c_85%)] overflow-hidden">
             {renderGameById(activeGame.id, restartNonce)}
           </div>
         </div>

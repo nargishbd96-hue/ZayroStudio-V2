@@ -25,6 +25,7 @@ import {
   Map as MapIcon,
   Maximize2,
   MessageSquare,
+  Monitor,
   Mountain,
   Music,
   Package,
@@ -34,6 +35,7 @@ import {
   Radio,
   Search,
   Share2,
+  Smartphone,
   Sparkles,
   Square,
   Tv,
@@ -107,6 +109,18 @@ import { StrategyBoardSection } from './components/StrategyBoardSection';
 import { StudioDirectorySection, DirectoryCategoryMeta } from './components/StudioDirectorySection';
 import { PortalSelectorOverlay, StudioPortalMode } from './components/PortalSelectorOverlay';
 import { GlobalStudioSearch, StudioSearchEntry } from './components/GlobalStudioSearch';
+import { ZayroUrlBar } from './components/ZayroUrlBar';
+import { buildCurrentZayroUrl, parseZayroUrl, ZayroUrlEntry } from './lib/zayroProtocol';
+import { ShowcaseHubOverlay, ShowcaseTab } from './components/ShowcaseHubOverlay';
+import { TutorialGuideModal } from './components/TutorialGuideModal';
+import {
+  addActiveSeconds,
+  recordAppView,
+  recordHubVisit,
+  recordTabVisit,
+  recordUrlNavigation,
+} from './lib/studioAnalytics';
+import type { ZayroGameId } from './games/zayroGamesMeta';
 import { BloxdSurvivalSection } from './components/BloxdSurvivalSection';
 import { CodeStudioSection } from './components/CodeStudioSection';
 import { ScreenRecorderSection } from './components/ScreenRecorderSection';
@@ -668,12 +682,12 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
   }, [studioUser, faceCamOn, stopFaceCam, bgmPlaying, stopBgm]);
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialTabFromUrl());
-  const [portalMode, setPortalMode] = useState<'select' | Exclude<StudioPortalMode, 'special'>>(() => {
+  const [portalMode, setPortalMode] = useState<'select' | Exclude<StudioPortalMode, 'special' | 'showcase'>>(() => {
     try {
       const initial = getInitialTabFromUrl();
       if (initial !== 'hub') {
         const target = getPortalForTab(initial);
-        if (target && target !== 'special') return target;
+        if (target && target !== 'special' && target !== 'showcase') return target;
       }
       const p = new URLSearchParams(window.location.search).get('portal');
       if (p === 'games' || p === 'zayro' || p === 'bloxd') return p;
@@ -682,8 +696,53 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
     }
     return 'select';
   });
-  const [studio16x9, setStudio16x9] = useState(true);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [showcaseInitialTab, setShowcaseInitialTab] = useState<ShowcaseTab>('trailer');
+  const [showcaseTutorialOpen, setShowcaseTutorialOpen] = useState(false);
+  const [frameMode, setFrameMode] = useState<'16:9' | '9:16' | 'wide'>(() => {
+    try {
+      const saved = window.localStorage.getItem('zayro_frame_mode');
+      if (saved === '16:9' || saved === '9:16' || saved === 'wide') return saved;
+    } catch {
+      // ignore storage restriction
+    }
+    return '16:9';
+  });
+  const isMobilePreview = frameMode === '9:16';
+  const cycleFrameMode = useCallback(() => {
+    setFrameMode((prev) => {
+      const next = prev === '16:9' ? '9:16' : prev === '9:16' ? 'wide' : '16:9';
+      try {
+        window.localStorage.setItem('zayro_frame_mode', next);
+      } catch {
+        // ignore storage restriction
+      }
+      return next;
+    });
+  }, []);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [pendingGameRequest, setPendingGameRequest] = useState<{
+    gameId: ZayroGameId;
+    nonce: number;
+  } | null>(null);
+
+  // Track real local browser App Views & Active Session Time
+  useEffect(() => {
+    recordAppView({ isOffline: isOfflineMode, frameMode });
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        addActiveSeconds(10);
+      }
+    }, 10000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (portalMode !== 'select') {
+      recordTabVisit(activeTab, isOfflineMode);
+    }
+  }, [activeTab, portalMode, isOfflineMode]);
   const [expandedCategories, setExpandedCategories] = useState<Record<NavCategoryId, boolean>>(() => {
     const initialCat = TAB_TO_CATEGORY[getInitialTabFromUrl()];
     return {
@@ -734,7 +793,7 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
       const nextTab = getInitialTabFromUrl();
       setActiveTab(nextTab);
       const nextPortal = getPortalForTab(nextTab);
-      if (nextPortal && nextPortal !== 'special') setPortalMode(nextPortal);
+      if (nextPortal && nextPortal !== 'special' && nextPortal !== 'showcase') setPortalMode(nextPortal);
       const cat = TAB_TO_CATEGORY[nextTab];
       if (cat && cat !== 'hub') {
         setExpandedCategories((prev) => ({ ...prev, [cat]: true }));
@@ -919,13 +978,15 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
 
   if (restoringSession) {
     return (
-      <div className="min-h-screen bg-[#070b0e]/45 text-slate-100 flex items-center justify-center p-4">
+      <div className="app-stage bg-[#050a10]/55 text-slate-100">
+        <div className="app-aspect-frame bg-[#070b0e]/85 items-center justify-center p-4">
         <div className="bg-[#0b1217]/92 backdrop-blur-md border-2 border-emerald-900/70 rounded-xl px-6 py-5 flex items-center gap-3.5 shadow-2xl">
           <div className="w-5 h-5 rounded-full border-2 border-emerald-400 border-t-transparent animate-spin shrink-0" />
           <div>
             <div className="font-display text-sm font-semibold text-slate-100">Zayro Studio</div>
             <div className="text-xs text-slate-400">Restoring your studio session...</div>
           </div>
+        </div>
         </div>
       </div>
     );
@@ -1220,7 +1281,7 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
       : []),
   ];
   const allNavCategories: NavCategoryGroup[] = navCategoriesRaw;
-  const portalAllowedCategoryIds: Record<Exclude<StudioPortalMode, 'special'>, Set<NavCategoryId>> = {
+  const portalAllowedCategoryIds: Record<Exclude<StudioPortalMode, 'special' | 'showcase'>, Set<NavCategoryId>> = {
     bloxd: new Set<NavCategoryId>(['creator', 'strategy', 'special', 'community']),
     zayro: new Set<NavCategoryId>(['community', 'watch', 'creator', 'admin']),
     games: new Set<NavCategoryId>(['play']),
@@ -1272,19 +1333,29 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
           })
           .filter((cat) => cat.items.length > 0);
 
-  const handleEnterPortal = (mode: StudioPortalMode) => {
+  const handleEnterPortal = (mode: StudioPortalMode, showcaseTab: ShowcaseTab = 'trailer') => {
+    if (mode === 'showcase') {
+      recordHubVisit('showcase', 'Trailer & Analytics');
+      setShowcaseInitialTab(showcaseTab);
+      setShowcaseOpen(true);
+      return;
+    }
     if (mode === 'special') {
+      recordHubVisit('bloxdcut', 'BloxdCut 3D Suite');
       onLaunchSpecialStandalone('animator');
       return;
     }
     setPortalMode(mode);
     if (mode === 'bloxd') {
+      recordHubVisit('bloxd', 'Bloxd Studio');
       setActiveTab('bloxd-studio');
       setExpandedCategories((prev) => ({ ...prev, creator: true, strategy: true, special: true }));
     } else if (mode === 'zayro') {
+      recordHubVisit('zayro', 'Zayro Studio');
       setActiveTab('posts');
       setExpandedCategories((prev) => ({ ...prev, community: true, watch: true, creator: true, admin: true }));
     } else {
+      recordHubVisit('games', 'Games Hub');
       setActiveTab('games');
       setExpandedCategories((prev) => ({ ...prev, play: true }));
     }
@@ -1313,7 +1384,63 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
     }));
   };
 
-  const portalLabelMap: Record<'select' | Exclude<StudioPortalMode, 'special'>, string> = {
+  const currentZayroUrl = buildCurrentZayroUrl({
+    isOfflineMode,
+    portalMode,
+    activeTab,
+  });
+
+  const handleZayroUrlNavigate = (entry: ZayroUrlEntry) => {
+    recordUrlNavigation(entry.url);
+    const t = entry.target;
+    if ('mode' in t && t.mode) {
+      if (t.mode === 'offline' && !isOfflineMode) enterOfflineMode();
+      if (t.mode === 'online' && isOfflineMode) enterOnlineMode();
+    }
+    if (t.kind === 'showcase') {
+      handleEnterPortal('showcase', t.section);
+      return;
+    }
+    if (t.kind === 'mode') {
+      setPortalMode('select');
+      return;
+    }
+    if (t.kind === 'hubs') {
+      setPortalMode('select');
+      return;
+    }
+    if (t.kind === 'standalone') {
+      recordHubVisit('bloxdcut', 'BloxdCut 3D Suite');
+      onLaunchSpecialStandalone(t.tool);
+      return;
+    }
+    if (t.kind === 'portal') {
+      handleEnterPortal(t.portal);
+      return;
+    }
+    if (t.kind === 'game') {
+      recordHubVisit('games', 'Games Hub');
+      setPortalMode('games');
+      setActiveTab('games');
+      setExpandedCategories((prev) => ({ ...prev, play: true }));
+      setPendingGameRequest({ gameId: t.gameId, nonce: Date.now() });
+      return;
+    }
+    setPortalMode(t.portal);
+    setActiveTab(t.tab as NavTab);
+    setExpandedCategories((prev) => ({
+      ...prev,
+      creator: true,
+      strategy: true,
+      special: true,
+      community: true,
+      watch: true,
+      play: true,
+      admin: true,
+    }));
+  };
+
+  const portalLabelMap: Record<'select' | Exclude<StudioPortalMode, 'special' | 'showcase'>, string> = {
     select: 'ZayroStudio',
     bloxd: 'Bloxd Studio',
     zayro: 'Zayro Studio',
@@ -1356,7 +1483,13 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
       return;
     }
     const targetPortal = getPortalForTab(tabId);
-    if (targetPortal && targetPortal !== 'special' && portalMode !== 'select' && portalMode !== targetPortal) {
+    if (
+      targetPortal &&
+      targetPortal !== 'special' &&
+      targetPortal !== 'showcase' &&
+      portalMode !== 'select' &&
+      portalMode !== targetPortal
+    ) {
       setPortalMode(targetPortal);
     }
     setActiveTab(tabId);
@@ -1439,12 +1572,14 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
     >
       <div className="app-stage bg-transparent text-slate-100">
       <div
-        className={`app-aspect-frame !flex-row bg-[#070d12]/80 ${
-          studio16x9 ? '' : 'app-frame-wide'
+        className={`app-aspect-frame ${
+          isMobilePreview ? '!flex-col' : '!flex-row'
+        } bg-[#070d12]/80 ${
+          frameMode === 'wide' ? 'app-frame-wide' : frameMode === '9:16' ? 'app-frame-9x16' : ''
         }`}
       >
-      {/* Desktop Sidebar (Categorized Accordions + Top Sucipotro Button) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 bg-[#080e12] border-r border-emerald-950/70 z-30 overflow-x-hidden">
+      {/* Desktop Sidebar (hidden in 9:16 Mobile Preview & on narrow mobile screens) */}
+      <aside className={`${isMobilePreview ? 'hidden' : 'hidden lg:flex'} lg:flex-col lg:w-60 shrink-0 bg-[#080e12] border-r border-emerald-950/70 z-30 overflow-x-hidden`}>
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-emerald-950/70 shrink-0">
           <SafeImage
             src="/assets/aistudio/zayro_main_avatar_e15aed66.png"
@@ -1604,44 +1739,59 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
-        <header className="h-12 sm:h-14 shrink-0 z-30 bg-[#080e12] border-b border-emerald-950/70 px-2.5 sm:px-5 flex items-center justify-between gap-2">
+      <div className="flex-1 min-w-0 min-h-0 flex flex-col h-full overflow-hidden">
+        {/* Direct zayro:// URL Address Bar (Directly above Search Bar & Search Button) */}
+        <div className="shrink-0 z-[38] bg-[#060c12] border-b border-emerald-950/75 px-2 sm:px-4 py-1">
+          <ZayroUrlBar
+            variant="compact"
+            currentUrl={currentZayroUrl}
+            includeAdmin={showAdminTab}
+            onNavigate={handleZayroUrlNavigate}
+          />
+        </div>
+        <header className="h-12 sm:h-14 shrink-0 z-30 bg-[#080e12] border-b border-emerald-950/70 px-2 sm:px-4 flex items-center justify-between gap-1.5 sm:gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 lg:flex-1 lg:overflow-hidden">
-            <span className="lg:hidden font-display text-xs sm:text-sm font-bold text-emerald-300 whitespace-nowrap shrink-0">
-              <span className="sm:hidden">Zayro</span>
-              <span className="hidden sm:inline">Zayro Studio</span>
+            <span className={`${isMobilePreview ? 'inline' : 'lg:hidden'} font-display text-xs sm:text-sm font-bold text-emerald-300 whitespace-nowrap shrink-0`}>
+              <span className={isMobilePreview ? 'inline' : 'sm:hidden'}>Zayro</span>
+              <span className={isMobilePreview ? 'hidden' : 'hidden sm:inline'}>Zayro Studio</span>
             </span>
             <button
               type="button"
               onClick={() => setActiveTab('hub')}
-              className="hidden lg:inline-flex items-center gap-1 text-xs font-medium text-emerald-400/90 hover:text-emerald-300 whitespace-nowrap shrink-0"
+              className={`${isMobilePreview ? 'hidden' : 'hidden lg:inline-flex'} items-center gap-1 text-xs font-medium text-emerald-400/90 hover:text-emerald-300 whitespace-nowrap shrink-0`}
               title="Back to Studio Index"
             >
               <Home className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden xl:inline">Index</span>
             </button>
-            <span className="hidden xl:inline text-slate-600 shrink-0">/</span>
-            <span className="hidden xl:inline text-xs font-medium text-slate-400 whitespace-nowrap shrink-0">
-              {activeCategory.label}
-            </span>
-            <span className="hidden lg:inline text-slate-600 shrink-0">/</span>
-            <span className="hidden lg:inline font-display text-xs sm:text-sm font-semibold text-slate-100 truncate min-w-0">
-              {currentNavLabel}
-            </span>
+            {!isMobilePreview && <span className="hidden xl:inline text-slate-600 shrink-0">/</span>}
+            {!isMobilePreview && (
+              <span className="hidden xl:inline text-xs font-medium text-slate-400 whitespace-nowrap shrink-0">
+                {activeCategory.label}
+              </span>
+            )}
+            {!isMobilePreview && <span className="hidden lg:inline text-slate-600 shrink-0">/</span>}
+            {!isMobilePreview && (
+              <span className="hidden lg:inline font-display text-xs sm:text-sm font-semibold text-slate-100 truncate min-w-0">
+                {currentNavLabel}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto no-scrollbar py-1">
-            <div className="hidden md:block">
-              <GlobalStudioSearch
-                variant="header"
-                includeAdmin={showAdminTab}
-                onSelectEntry={handleGlobalSearchSelect}
-              />
-            </div>
+            {!isMobilePreview && (
+              <div className="hidden md:block">
+                <GlobalStudioSearch
+                  variant="header"
+                  includeAdmin={showAdminTab}
+                  onSelectEntry={handleGlobalSearchSelect}
+                />
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setMobileSearchOpen((v) => !v)}
-              className={`md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors shrink-0 ${
+              className={`${isMobilePreview ? 'inline-flex' : 'md:hidden inline-flex'} items-center justify-center w-8 h-8 rounded-lg border transition-colors shrink-0 ${
                 mobileSearchOpen
                   ? 'bg-[#00e5ff]/20 border-[#00e5ff]/55 text-[#99f6ff]'
                   : 'bg-[#0d161c]/90 border-slate-800 text-slate-200 hover:border-emerald-500/40'
@@ -1654,26 +1804,34 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
             <button
               type="button"
               onClick={() => setPortalMode('select')}
-              className="lg:hidden inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 transition-colors whitespace-nowrap shrink-0"
+              className={`${isMobilePreview ? 'inline-flex' : 'lg:hidden inline-flex'} items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold border border-cyan-500/40 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-300 transition-colors whitespace-nowrap shrink-0`}
               title="Switch between Bloxd Studio, Zayro Studio, and Games Hub"
               aria-label="Switch Hub"
             >
               <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">Hubs</span>
+              <span className={isMobilePreview ? 'hidden' : 'hidden sm:inline'}>Hubs</span>
             </button>
             <button
               type="button"
-              onClick={() => setStudio16x9((v) => !v)}
-              className={`hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
-                studio16x9
-                  ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
-                  : 'bg-[#0d161c]/90 border-slate-800 text-slate-300 hover:border-slate-700'
+              onClick={cycleFrameMode}
+              className={`hidden md:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold border transition-colors whitespace-nowrap shrink-0 ${
+                frameMode === '9:16'
+                  ? 'bg-[#00e5ff]/15 border-[#00e5ff]/55 text-[#7df9ff]'
+                  : frameMode === '16:9'
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                    : 'bg-[#0d161c]/90 border-slate-800 text-slate-300 hover:border-slate-700'
               }`}
-              title={studio16x9 ? 'Switch to Full Width layout' : 'Switch to 16:9 Studio Fit'}
-              aria-label="Toggle 16:9 Fit"
+              title="Switch Layout: 16:9 PC → 9:16 Mobile → Wide"
+              aria-label="Switch aspect ratio layout"
             >
-              <Maximize2 className="w-3.5 h-3.5 shrink-0" />
-              <span>{studio16x9 ? '16:9' : 'Wide'}</span>
+              {frameMode === '9:16' ? (
+                <Smartphone className="w-3.5 h-3.5 shrink-0" />
+              ) : frameMode === '16:9' ? (
+                <Monitor className="w-3.5 h-3.5 shrink-0" />
+              ) : (
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>{frameMode === '9:16' ? '9:16' : frameMode === '16:9' ? '16:9' : 'Wide'}</span>
             </button>
             <HeaderBackgroundPicker />
             <HeaderMusicButton />
@@ -1764,7 +1922,16 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
         </header>
 
         {mobileSearchOpen && (
-          <div className="md:hidden shrink-0 z-20 px-3 py-2 bg-[#080e12]/95 border-b border-emerald-950/70">
+          <div className={`${isMobilePreview ? 'block' : 'md:hidden'} shrink-0 z-20 px-3 py-2 space-y-1.5 bg-[#080e12]/95 border-b border-emerald-950/70`}>
+            <ZayroUrlBar
+              variant="compact"
+              currentUrl={currentZayroUrl}
+              includeAdmin={showAdminTab}
+              onNavigate={(entry) => {
+                setMobileSearchOpen(false);
+                handleZayroUrlNavigate(entry);
+              }}
+            />
             <GlobalStudioSearch
               variant="hero"
               includeAdmin={showAdminTab}
@@ -2070,6 +2237,7 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
                   subscribeWsEvent={subscribeWsEvent}
                   wsConnected={wsConnected}
                   selfSocketId={selfSocketId}
+                  requestedGame={pendingGameRequest}
                 />
               )}
 
@@ -2237,7 +2405,7 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
         </main>
 
         {/* Mobile Bottom Category Navigation — docked inside the 9:16 frame */}
-        <nav className="lg:hidden shrink-0 h-14 bg-[#080e12]/95 border-t border-emerald-950/75 z-20 flex items-stretch px-1">
+        <nav className={`${isMobilePreview ? 'flex' : 'lg:hidden flex'} shrink-0 h-14 bg-[#080e12]/95 border-t border-emerald-950/75 z-20 items-stretch px-1`}>
           <button
             type="button"
             onClick={() => setActiveTab('hub')}
@@ -2534,11 +2702,27 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
           userName={studioUser.name}
           isOwner={Boolean(studioUser.isOwner) || studioUser.username.toLowerCase() === 'zayrobangladeshyt'}
           isOfflineMode={isOfflineMode}
+          currentUrl={currentZayroUrl}
           onSwitchConnectionMode={() => (isOfflineMode ? enterOnlineMode() : enterOfflineMode())}
           onSelectPortal={handleEnterPortal}
           onSearchNavigate={handleGlobalSearchSelect}
+          onUrlNavigate={handleZayroUrlNavigate}
         />
       )}
+      <ShowcaseHubOverlay
+        open={showcaseOpen}
+        initialTab={showcaseInitialTab}
+        onClose={() => setShowcaseOpen(false)}
+        onLaunchUrl={(rawUrl) => {
+          const parsed = parseZayroUrl(rawUrl);
+          if (parsed) handleZayroUrlNavigate(parsed);
+        }}
+        onOpenTutorialModal={() => setShowcaseTutorialOpen(true)}
+      />
+      <TutorialGuideModal
+        open={showcaseTutorialOpen}
+        onClose={() => setShowcaseTutorialOpen(false)}
+      />
     </LiveStreamProvider>
   );
 };

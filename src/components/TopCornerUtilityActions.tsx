@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BookText, Download } from 'lucide-react';
 import { AppDownloadModal } from './AppDownloadModal';
 import { TutorialGuideModal } from './TutorialGuideModal';
+import { recordTutorialOpen } from '../lib/studioAnalytics';
 
 interface TopCornerUtilityActionsProps {
   compact?: boolean;
@@ -20,7 +21,10 @@ export const TopCornerUtilityActions: React.FC<TopCornerUtilityActionsProps> = (
       <div className="inline-flex items-center gap-1.5 shrink-0">
         <button
           type="button"
-          onClick={() => setTutorialOpen(true)}
+          onClick={() => {
+            recordTutorialOpen('Tutorial Box');
+            setTutorialOpen(true);
+          }}
           className={`inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-[#0d161f] hover:bg-[#152230] hover:border-[#00e5ff]/55 text-slate-100 font-semibold transition-colors whitespace-nowrap shrink-0 ${
             compact ? 'px-2.5 py-1.5 text-xs' : 'px-3 py-2 text-xs'
           }`}

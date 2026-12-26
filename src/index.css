@@ -32,21 +32,30 @@
     margin: 0;
   }
 
+  @keyframes zayroAuroraDrift {
+    0%, 100% { opacity: 0.92; filter: hue-rotate(0deg); }
+    50% { opacity: 1; filter: hue-rotate(14deg); }
+  }
+
   body::after {
     content: '';
     position: fixed;
     inset: 0;
     pointer-events: none;
     z-index: -1;
-    background-color: #050a10;
+    background-color: #040912;
     background-image:
-      linear-gradient(180deg, rgba(6, 11, 16, 0.78) 0%, rgba(5, 10, 16, 0.92) 100%),
+      radial-gradient(ellipse 68% 48% at 14% 8%, rgba(6, 182, 212, 0.22) 0%, transparent 62%),
+      radial-gradient(ellipse 60% 45% at 88% 12%, rgba(168, 85, 247, 0.2) 0%, transparent 60%),
+      radial-gradient(ellipse 75% 50% at 50% 100%, rgba(16, 185, 129, 0.18) 0%, transparent 64%),
+      linear-gradient(180deg, rgba(5, 11, 20, 0.68) 0%, rgba(4, 9, 18, 0.88) 100%),
       var(--studio-bg-image);
     background-size: cover;
     background-position: center top;
     background-repeat: no-repeat;
     transform: translateZ(0);
-    will-change: transform;
+    will-change: transform, opacity;
+    animation: zayroAuroraDrift 16s ease-in-out infinite;
   }
 
   body::before {
@@ -56,9 +65,10 @@
     pointer-events: none;
     z-index: 0;
     background-image:
-      linear-gradient(to right, rgba(16, 185, 129, 0.032) 1px, transparent 1px),
-      linear-gradient(to bottom, rgba(16, 185, 129, 0.032) 1px, transparent 1px);
-    background-size: 32px 32px;
+      radial-gradient(circle at 50% 0%, rgba(0, 229, 255, 0.08), transparent 55%),
+      linear-gradient(to right, rgba(34, 211, 238, 0.042) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(16, 185, 129, 0.036) 1px, transparent 1px);
+    background-size: 100% 100%, 34px 34px, 34px 34px;
     transform: translateZ(0);
   }
 
@@ -90,9 +100,11 @@
 
 /* =====================================================================
    Strict Responsive Aspect Frame:
-   - Mobile Portrait (<768px): Exact 9:16 fitted inside viewport (100dvh)
+   - Mobile / Narrow Portrait (<768px or portrait <1024px): Exact 9:16
+     fitted cleanly inside viewport (100dvh) with zero clipping.
    - Desktop / Landscape (>=1024px or landscape >=768px): Exact 16:9
-   - Tablet Portrait (768–1023px): Full responsive viewport fit
+     fitted cleanly inside viewport (100dvh).
+   - Manual Preview Overrides: .app-frame-9x16 (mobile) / .app-frame-wide
    ===================================================================== */
 .app-stage {
   width: 100%;
@@ -120,39 +132,88 @@
   transform: translateZ(0);
 }
 
-/* Mobile Portrait: exact 9:16 fitted cleanly inside the screen */
-@media (max-width: 767px) and (orientation: portrait) {
-  .app-aspect-frame {
+/* Mobile & Portrait Tablets: strict 9:16 fitted cleanly inside the screen */
+@media (max-width: 767px), (max-width: 1023px) and (orientation: portrait) {
+  .app-aspect-frame:not(.app-frame-wide) {
+    aspect-ratio: 9 / 16;
     width: min(100%, calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 9 / 16));
     height: min(100%, calc((100vw - var(--safe-left) - var(--safe-right)) * 16 / 9));
     border-radius: 14px;
-    border: 1px solid rgba(16, 185, 129, 0.24);
-    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.72);
+    border: 1px solid rgba(16, 185, 129, 0.28);
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.78);
   }
 }
 
-/* Exact 9:16 edge-to-edge on standard 16:9 phones (no wasted bezel) */
-@media (max-width: 767px) and (orientation: portrait) and (max-aspect-ratio: 9/15) and (min-aspect-ratio: 9/17) {
-  .app-aspect-frame {
+/* On real phones held sideways (short landscape touch device), switch cleanly to 16:9 */
+@media (max-height: 520px) and (orientation: landscape) and (pointer: coarse) {
+  .app-aspect-frame:not(.app-frame-wide) {
+    aspect-ratio: 16 / 9;
+    width: min(100%, calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 16 / 9));
+    height: min(100%, calc((100vw - var(--safe-left) - var(--safe-right)) * 9 / 16));
     border-radius: 0;
     border: none;
   }
 }
 
-/* Desktop & Landscape: exact 16:9 fitted cleanly inside the screen */
-@media (min-width: 1024px), (min-width: 768px) and (orientation: landscape) {
-  .app-aspect-frame {
-    width: min(100%, calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 16 / 9));
-    height: min(100%, calc((100vw - var(--safe-left) - var(--safe-right)) * 9 / 16));
-    border-radius: 14px;
-    border: 1px solid rgba(16, 185, 129, 0.28);
-    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78);
+/* Edge-to-edge on standard 9:16 phones (no wasted bezel) */
+@media (max-width: 767px) and (orientation: portrait) and (max-aspect-ratio: 9/15) and (min-aspect-ratio: 9/17) {
+  .app-aspect-frame:not(.app-frame-wide) {
+    border-radius: 0;
+    border: none;
   }
 }
 
-/* Wide desktop override when user toggles "Wide" in top bar */
+/* Desktop & Landscape: strict 16:9 fitted cleanly inside the screen */
+@media (min-width: 1024px), (min-width: 768px) and (orientation: landscape) {
+  .app-aspect-frame {
+    aspect-ratio: 16 / 9;
+    width: min(100%, calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 16 / 9));
+    height: min(100%, calc((100vw - var(--safe-left) - var(--safe-right)) * 9 / 16));
+    border-radius: 14px;
+    border: 1px solid rgba(16, 185, 129, 0.3);
+    box-shadow: 0 28px 80px rgba(0, 0, 0, 0.8);
+  }
+}
+
+/* Manual 9:16 Mobile Experience Preview (works on PC/desktop too!) */
+.app-aspect-frame.app-frame-9x16 {
+  aspect-ratio: 9 / 16 !important;
+  width: min(100%, calc((100dvh - var(--safe-top) - var(--safe-bottom)) * 9 / 16)) !important;
+  height: min(100%, calc((100vw - var(--safe-left) - var(--safe-right)) * 16 / 9)) !important;
+  max-width: 440px !important;
+  border-radius: 20px !important;
+  border: 2px solid rgba(0, 229, 255, 0.42) !important;
+  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.88) !important;
+}
+
+/* Reflow desktop multi-column card grids cleanly inside 9:16 preview */
+.app-aspect-frame.app-frame-9x16 main {
+  padding-left: 10px !important;
+  padding-right: 10px !important;
+}
+
+.app-aspect-frame.app-frame-9x16 main .lg\:grid-cols-3,
+.app-aspect-frame.app-frame-9x16 main .lg\:grid-cols-4,
+.app-aspect-frame.app-frame-9x16 main .xl\:grid-cols-3,
+.app-aspect-frame.app-frame-9x16 main .xl\:grid-cols-4,
+.app-aspect-frame.app-frame-9x16 main .md\:grid-cols-3,
+.app-aspect-frame.app-frame-9x16 main .lg\:grid-cols-12 {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-4,
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-5,
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-6,
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-7,
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-8,
+.app-aspect-frame.app-frame-9x16 main .lg\:col-span-9 {
+  grid-column: span 1 / span 1 !important;
+}
+
+/* Wide desktop override when user explicitly toggles "Wide" in top bar */
 @media (min-width: 1024px) {
   .app-aspect-frame.app-frame-wide {
+    aspect-ratio: auto;
     width: 100%;
     height: 100%;
     border-radius: 0;

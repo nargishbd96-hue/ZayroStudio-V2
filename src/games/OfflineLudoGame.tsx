@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bot, Dices, RotateCcw, Trophy, User } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, Dices, Globe, RotateCcw, Trophy, User } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { playTone } from './zayroAudio';
 import { saveZayroHighScore } from './zayroGamesMeta';
+import { useOnlineRoom } from './multiplayer/useOnlineRoom';
+import { OnlineRoomBar } from './multiplayer/OnlineRoomBar';
 
 type PlayerColor = 'red' | 'green' | 'yellow' | 'blue';
 type SeatType = 'human' | 'bot' | 'off';
@@ -97,7 +100,24 @@ function createInitialTokens(seats: Record<PlayerColor, SeatType>): Record<Playe
   return result;
 }
 
+interface LudoOnlineState {
+  seats: Record<PlayerColor, SeatType>;
+  tokens: Record<PlayerColor, TokenState[]>;
+  activeTurn: PlayerColor;
+  dice: number | null;
+  hasRolled: boolean;
+  rollingAnim: boolean;
+  winners: PlayerColor[];
+  logText: string;
+}
+
+type LudoOnlineAction =
+  | { type: 'ROLL' }
+  | { type: 'MOVE'; tokenId: number }
+  | { type: 'RESET' };
+
 export const OfflineLudoGame: React.FC = () => {
+  const { studioUser } = useAuth();
   const [seats, setSeats] = useState<Record<PlayerColor, SeatType>>({
     red: 'human',
     green: 'bot',
@@ -113,6 +133,84 @@ export const OfflineLudoGame: React.FC = () => {
   const [rollingAnim, setRollingAnim] = useState(false);
   const [winners, setWinners] = useState<PlayerColor[]>([]);
   const [logText, setLogText] = useState('Tap Roll Dice to start Ludo Match!');
+
+  const snapshotRef = useRef<LudoOnlineState>({
+    seats,
+    tokens,
+    activeTurn,
+    dice,
+    hasRolled,
+    rollingAnim,
+    winners,
+    logText,
+  });
+  useEffect(() => {
+    snapshotRef.current = { seats, tokens, activeTurn, dice, hasRolled, rollingAnim, winners, logText };
+  }, [seats, tokens, activeTurn, dice, hasRolled, rollingAnim, winners, logText]);
+
+  const remoteRollRef = useRef<() => void>(() => {});
+  const remoteMoveRef = useRef<(color: PlayerColor, tokenId: number) => void>(() => {});
+  const remoteResetRef = useRef<() => void>(() => {});
+
+  const room = useOnlineRoom<LudoOnlineState, LudoOnlineAction>({
+    gameId: 'ludo-king',
+    maxPlayers: 4,
+    localName: studioUser?.name || studioUser?.username || 'Player',
+    onRemoteState: (remote) => {
+      if (!remote || !remote.tokens) return;
+      setSeats(remote.seats);
+      setTokens(remote.tokens);
+      setActiveTurn(remote.activeTurn);
+      setDice(remote.dice);
+      setHasRolled(remote.hasRolled);
+      setRollingAnim(remote.rollingAnim);
+      setWinners(remote.winners);
+      setLogText(remote.logText);
+    },
+    onRemoteAction: (action, fromSeat) => {
+      const seatColor = COLORS[fromSeat];
+      if (!seatColor) return;
+      if (action.type === 'RESET') {
+        remoteResetRef.current();
+        return;
+      }
+      if (snapshotRef.current.activeTurn !== seatColor) return;
+      if (action.type === 'ROLL') {
+        remoteRollRef.current();
+      } else if (action.type === 'MOVE') {
+        remoteMoveRef.current(seatColor, action.tokenId);
+      }
+    },
+    onPeerReady: (joinedPlayers) => {
+      // Ensure joined player seats are enabled as human
+      setSeats((prev) => {
+        const updated = { ...prev };
+        joinedPlayers.forEach((p) => {
+          const c = COLORS[p.seat];
+          if (c) updated[c] = 'human';
+        });
+        return updated;
+      });
+      room.broadcastState(snapshotRef.current);
+    },
+  });
+
+  // Host broadcasts authoritative state on every change
+  useEffect(() => {
+    if (room.isOnline && room.isHost) {
+      room.broadcastState({ seats, tokens, activeTurn, dice, hasRolled, rollingAnim, winners, logText });
+    }
+  }, [seats, tokens, activeTurn, dice, hasRolled, rollingAnim, winners, logText, room.isOnline, room.isHost, room.broadcastState]);
+
+  const myColor: PlayerColor = COLORS[room.mySeat] || 'red';
+  const isRemoteHumanSeat = (color: PlayerColor) => {
+    if (!room.isOnline) return false;
+    const idx = COLORS.indexOf(color);
+    return room.players.some((p) => p.seat === idx && p.seat !== room.mySeat);
+  };
+  const canLocalAct = !room.isOnline
+    ? seats[activeTurn] === 'human'
+    : activeTurn === myColor && seats[activeTurn] === 'human';
 
   const activeColors = useMemo(
     () => COLORS.filter((c) => seats[c] !== 'off' && !winners.includes(c)),
@@ -280,8 +378,21 @@ export const OfflineLudoGame: React.FC = () => {
     }, 240);
   }, [hasRolled, rollingAnim, activeColors.length, getLegalMoves, activeTurn, advanceTurn, winners, seats, executeMove]);
 
-  // Bot turn automation
+  // Bind host handlers for incoming remote actions
   useEffect(() => {
+    remoteRollRef.current = handleRollDice;
+    remoteMoveRef.current = (color: PlayerColor, tokenId: number) => {
+      const snap = snapshotRef.current;
+      if (snap.hasRolled && snap.dice !== null) {
+        executeMove(color, tokenId, snap.dice);
+      }
+    };
+    remoteResetRef.current = () => resetMatch();
+  }, [handleRollDice, executeMove, resetMatch]);
+
+  // Bot turn automation (host only when online)
+  useEffect(() => {
+    if (room.isOnline && !room.isHost) return;
     if (activeColors.length <= 1) return;
     if (seats[activeTurn] !== 'bot') return;
 
@@ -323,12 +434,12 @@ export const OfflineLudoGame: React.FC = () => {
         return () => window.clearTimeout(t);
       }
     }
-  }, [activeColors.length, activeTurn, seats, hasRolled, rollingAnim, dice, getLegalMoves, handleRollDice, tokens, executeMove]);
+  }, [room.isOnline, room.isHost, activeColors.length, activeTurn, seats, hasRolled, rollingAnim, dice, getLegalMoves, handleRollDice, tokens, executeMove]);
 
   const legalSet = useMemo(() => {
-    if (!hasRolled || dice === null || seats[activeTurn] !== 'human') return new Set<number>();
+    if (!hasRolled || dice === null || !canLocalAct) return new Set<number>();
     return new Set(getLegalMoves(activeTurn, dice));
-  }, [hasRolled, dice, seats, activeTurn, getLegalMoves]);
+  }, [hasRolled, dice, canLocalAct, activeTurn, getLegalMoves]);
 
   // Precompute cell coordinates stacked tokens so multiple tokens on 1 square spread cleanly
   const allTokens = useMemo(() => COLORS.flatMap((c) => tokens[c]), [tokens]);
@@ -344,11 +455,48 @@ export const OfflineLudoGame: React.FC = () => {
     return map;
   }, [allTokens]);
 
+  const onRollClick = () => {
+    if (!canLocalAct || hasRolled || rollingAnim || activeColors.length <= 1) return;
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'ROLL' });
+      return;
+    }
+    handleRollDice();
+  };
+
+  const onResetClick = () => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'RESET' });
+      return;
+    }
+    resetMatch();
+  };
+
   return (
-    <div className="bg-[#0b121b] border border-slate-800 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[radial-gradient(ellipse_at_top,#1a1f36_0%,#050a10_70%)]">
+      <div className="max-w-5xl mx-auto space-y-3">
+        <OnlineRoomBar
+          title="Ludo Online Room (2–4P)"
+          maxPlayers={4}
+          status={room.status}
+          roomCode={room.roomCode}
+          isHost={room.isHost}
+          mySeat={room.mySeat}
+          players={room.players}
+          error={room.error}
+          transport={room.transport}
+          seatLabels={['Red', 'Green', 'Yellow', 'Blue']}
+          onCreateRoom={() => {
+            room.createRoom();
+          }}
+          onJoinRoom={room.joinRoom}
+          onLeaveRoom={room.leaveRoom}
+          onClearError={room.clearError}
+        />
+        <div className="bg-[#0b121b]/95 border border-slate-800 rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start shadow-2xl">
       {/* Left: Classic 15x15 Ludo King Board (SVG) */}
       <div className="lg:col-span-7 flex justify-center">
-        <div className="w-full max-w-[540px] aspect-square rounded-xl overflow-hidden border-4 border-slate-700 bg-[#f8fafc] shadow-2xl select-none">
+        <div className="w-full max-w-[540px] aspect-square rounded-xl overflow-hidden border-4 border-amber-500/40 bg-[#f8fafc] shadow-[0_0_40px_rgba(250,204,21,0.16)] select-none">
           <svg viewBox="0 0 15 15" className="w-full h-full block">
             {/* Base grid cells */}
             {Array.from({ length: 15 }).map((_, r) =>
@@ -453,7 +601,11 @@ export const OfflineLudoGame: React.FC = () => {
                   key={`tok-${tok.color}-${tok.id}`}
                   onClick={() => {
                     if (isMovable && dice !== null) {
-                      executeMove(tok.color, tok.id, dice);
+                      if (room.isOnline && !room.isHost) {
+                        room.sendAction({ type: 'MOVE', tokenId: tok.id });
+                      } else {
+                        executeMove(tok.color, tok.id, dice);
+                      }
                     }
                   }}
                   style={{ cursor: isMovable ? 'pointer' : 'default' }}
@@ -489,12 +641,19 @@ export const OfflineLudoGame: React.FC = () => {
       <div className="lg:col-span-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <div>
-            <h3 className="font-display text-lg font-bold text-white">Ludo King Arena (Offline)</h3>
-            <p className="text-xs text-slate-400">1–4 Players Pass &amp; Play or Smart Bot AI</p>
+            <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
+              <span>Ludo King Arena</span>
+              {room.isOnline && <Globe className="w-4 h-4 text-emerald-400" />}
+            </h3>
+            <p className="text-xs text-slate-400">
+              {room.isOnline
+                ? `You are ${COLOR_META[myColor].name} · Online Multiplayer`
+                : '1–4 Players Pass & Play or Smart Bot AI'}
+            </p>
           </div>
           <button
             type="button"
-            onClick={() => resetMatch()}
+            onClick={onResetClick}
             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 inline-flex items-center gap-1.5"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -512,7 +671,15 @@ export const OfflineLudoGame: React.FC = () => {
               />
               <div>
                 <div className="text-xs font-bold text-white">
-                  {COLOR_META[activeTurn].name}&apos;s Turn ({seats[activeTurn] === 'bot' ? 'Bot AI' : 'Human'})
+                  {COLOR_META[activeTurn].name}&apos;s Turn (
+                  {room.isOnline && activeTurn === myColor
+                    ? 'You'
+                    : isRemoteHumanSeat(activeTurn)
+                      ? room.players.find((p) => p.seat === COLORS.indexOf(activeTurn))?.name || 'Online Player'
+                      : seats[activeTurn] === 'bot'
+                        ? 'Bot AI'
+                        : 'Human'}
+                  )
                 </div>
                 <div className="text-[11px] text-slate-400">{logText}</div>
               </div>
@@ -524,8 +691,8 @@ export const OfflineLudoGame: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleRollDice}
-            disabled={hasRolled || rollingAnim || seats[activeTurn] !== 'human' || activeColors.length <= 1}
+            onClick={onRollClick}
+            disabled={hasRolled || rollingAnim || !canLocalAct || activeColors.length <= 1}
             className="w-full h-11 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
           >
             <Dices className="w-4 h-4" />
@@ -533,9 +700,13 @@ export const OfflineLudoGame: React.FC = () => {
               {rollingAnim
                 ? 'Rolling...'
                 : hasRolled
-                  ? `Rolled ${dice} — Pick Token`
-                  : seats[activeTurn] === 'bot'
-                    ? 'Bot Rolling...'
+                  ? canLocalAct
+                    ? `Rolled ${dice} — Pick Token`
+                    : `Rolled ${dice}`
+                  : !canLocalAct
+                    ? room.isOnline && isRemoteHumanSeat(activeTurn)
+                      ? `Waiting for ${COLOR_META[activeTurn].name}...`
+                      : 'Bot Rolling...'
                     : 'Roll Dice'}
             </span>
           </button>
@@ -584,8 +755,9 @@ export const OfflineLudoGame: React.FC = () => {
                     <button
                       key={mode}
                       type="button"
+                      disabled={room.isOnline && !room.isHost}
                       onClick={() => updateSeat(c, mode)}
-                      className={`px-2 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 transition-colors ${
+                      className={`px-2 py-1 rounded text-[11px] font-semibold inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
                         seats[c] === mode
                           ? mode === 'human'
                             ? 'bg-emerald-500 text-slate-950'
@@ -597,13 +769,15 @@ export const OfflineLudoGame: React.FC = () => {
                     >
                       {mode === 'human' && <User className="w-3 h-3" />}
                       {mode === 'bot' && <Bot className="w-3 h-3" />}
-                      <span>{mode === 'human' ? 'Pass' : mode === 'bot' ? 'Bot' : 'Off'}</span>
+                      <span>{mode === 'human' ? 'Human' : mode === 'bot' ? 'Bot' : 'Off'}</span>
                     </button>
                   ))}
                 </div>
               </div>
             ))}
           </div>
+        </div>
+      </div>
         </div>
       </div>
     </div>

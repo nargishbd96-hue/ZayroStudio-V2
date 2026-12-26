@@ -18,8 +18,11 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { isZayroAudioMuted, playTone, setZayroAudioMuted, zayroSfx } from './zayroAudio';
 import { saveZayroHighScore } from './zayroGamesMeta';
+import { useOnlineRoom } from './multiplayer/useOnlineRoom';
+import { OnlineRoomBar } from './multiplayer/OnlineRoomBar';
 
 type PartySubGame = 'reflex-4p' | 'connect-4' | 'fake-artist' | 'championship';
 type SeatKind = 'human' | 'bot' | 'off';
@@ -94,7 +97,23 @@ interface ChampionshipPlayer {
   wins: number;
 }
 
+interface PartyOnlineState {
+  subGame: PartySubGame;
+  seats: ReflexSeat[];
+  roundState: 'idle' | 'waiting' | 'go' | 'round-over' | 'match-over';
+  roundBanner: string;
+  c4Board: number[][];
+  c4Turn: 1 | 2;
+  c4Winner: 0 | 1 | 2 | 3;
+}
+
+type PartyOnlineAction =
+  | { type: 'REFLEX_TAP'; seatId: number }
+  | { type: 'C4_DROP'; col: number }
+  | { type: 'C4_RESET' };
+
 export const OfflinePartyDuelGame: React.FC = () => {
+  const { studioUser } = useAuth();
   const [subGame, setSubGame] = useState<PartySubGame>('reflex-4p');
   const [muted, setMuted] = useState<boolean>(() => isZayroAudioMuted());
 
@@ -159,6 +178,9 @@ export const OfflinePartyDuelGame: React.FC = () => {
   const [goTime, setGoTime] = useState(0);
   const timerRef = useRef<number | null>(null);
   const botTimersRef = useRef<number[]>([]);
+  const roomOnlineFlagRef = useRef(false);
+  const roomIsHostFlagRef = useRef(false);
+  const roomMySeatFlagRef = useRef(0);
 
   const clearTimers = useCallback(() => {
     if (timerRef.current) window.clearTimeout(timerRef.current);
@@ -192,7 +214,7 @@ export const OfflinePartyDuelGame: React.FC = () => {
         triggerHaptic(35);
 
         base.forEach((s) => {
-          if (s.kind === 'bot') {
+          if (s.kind === 'bot' && (!roomOnlineFlagRef.current || roomIsHostFlagRef.current)) {
             const botDelay = 240 + Math.random() * 230;
             const bt = window.setTimeout(() => {
               handleSeatTap(s.id, true);
@@ -266,6 +288,7 @@ export const OfflinePartyDuelGame: React.FC = () => {
     const onKey = (e: KeyboardEvent) => {
       const idx = seats.findIndex((s) => s.keyCode === e.code && s.kind === 'human');
       if (idx >= 0) {
+        if (roomOnlineFlagRef.current && idx !== roomMySeatFlagRef.current) return;
         e.preventDefault();
         handleSeatTap(idx);
       }
@@ -363,6 +386,7 @@ export const OfflinePartyDuelGame: React.FC = () => {
   );
 
   useEffect(() => {
+    if (roomOnlineFlagRef.current) return;
     if (subGame !== 'connect-4' || c4Mode !== 'vs-bot' || c4Turn !== 2 || c4Winner !== 0) return;
     const t = window.setTimeout(() => {
       const validCols = [0, 1, 2, 3, 4, 5, 6].filter((c) => c4Board[0][c] === 0);
@@ -389,13 +413,118 @@ export const OfflinePartyDuelGame: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [subGame, c4Mode, c4Turn, c4Winner, c4Board, dropDisc]);
 
-  const resetC4 = (nextMode?: 'vs-bot' | 'pass-play') => {
+  const resetC4 = useCallback((nextMode?: 'vs-bot' | 'pass-play') => {
     zayroSfx.beep(false);
     triggerHaptic(20);
     if (nextMode) setC4Mode(nextMode);
     setC4Board(Array.from({ length: 6 }, () => Array(7).fill(0)));
     setC4Turn(1);
     setC4Winner(0);
+  }, []);
+
+  // --- ONLINE MULTIPLAYER SYNC (4P Reflex Duel + 2P Connect 4) ---
+  const partySnapshotRef = useRef<PartyOnlineState>({
+    subGame,
+    seats,
+    roundState,
+    roundBanner,
+    c4Board,
+    c4Turn,
+    c4Winner,
+  });
+  useEffect(() => {
+    partySnapshotRef.current = { subGame, seats, roundState, roundBanner, c4Board, c4Turn, c4Winner };
+  }, [subGame, seats, roundState, roundBanner, c4Board, c4Turn, c4Winner]);
+
+  const reflexTapRef = useRef<(seatId: number) => void>(() => {});
+  const c4DropRef = useRef<(col: number) => void>(() => {});
+  const c4ResetRef = useRef<() => void>(() => {});
+
+  useEffect(() => {
+    reflexTapRef.current = (seatId: number) => handleSeatTap(seatId, false);
+    c4DropRef.current = (col: number) => dropDisc(col);
+    c4ResetRef.current = () => resetC4('pass-play');
+  }, [handleSeatTap, dropDisc, resetC4]);
+
+  const room = useOnlineRoom<PartyOnlineState, PartyOnlineAction>({
+    gameId: 'party-duel-4p',
+    maxPlayers: 4,
+    localName: studioUser?.name || studioUser?.username || 'Player',
+    onRemoteState: (remote) => {
+      if (!remote || !Array.isArray(remote.seats)) return;
+      if (remote.subGame === 'reflex-4p' || remote.subGame === 'connect-4') {
+        setSubGame(remote.subGame);
+      }
+      setSeats(remote.seats);
+      setRoundState(remote.roundState);
+      setRoundBanner(remote.roundBanner);
+      setC4Board(remote.c4Board);
+      setC4Turn(remote.c4Turn);
+      setC4Winner(remote.c4Winner);
+    },
+    onRemoteAction: (action, fromSeat) => {
+      if (action.type === 'REFLEX_TAP') {
+        reflexTapRef.current(fromSeat);
+      } else if (action.type === 'C4_DROP') {
+        const expectedTurn: 1 | 2 = fromSeat === 0 ? 1 : 2;
+        if (fromSeat <= 1 && partySnapshotRef.current.c4Turn === expectedTurn) {
+          c4DropRef.current(action.col);
+        }
+      } else if (action.type === 'C4_RESET') {
+        c4ResetRef.current();
+      }
+    },
+    onPeerReady: (joinedPlayers) => {
+      setSeats((prev) =>
+        prev.map((s) => {
+          const match = joinedPlayers.find((p) => p.seat === s.id);
+          return match ? { ...s, kind: 'human', name: match.name } : s;
+        })
+      );
+      room.broadcastState(partySnapshotRef.current);
+    },
+  });
+
+  useEffect(() => {
+    roomOnlineFlagRef.current = room.isOnline;
+    roomIsHostFlagRef.current = room.isHost;
+    roomMySeatFlagRef.current = room.mySeat;
+    if (room.isOnline && room.isHost) {
+      room.broadcastState({ subGame, seats, roundState, roundBanner, c4Board, c4Turn, c4Winner });
+    }
+  }, [subGame, seats, roundState, roundBanner, c4Board, c4Turn, c4Winner, room.isOnline, room.isHost, room.mySeat, room.broadcastState]);
+
+  const onReflexTap = (seatId: number) => {
+    if (room.isOnline) {
+      if (seatId !== room.mySeat) return;
+      if (!room.isHost) {
+        room.sendAction({ type: 'REFLEX_TAP', seatId });
+        return;
+      }
+    }
+    handleSeatTap(seatId);
+  };
+
+  const onC4Drop = (col: number) => {
+    if (room.isOnline) {
+      const myC4Turn: 1 | 2 = room.mySeat === 0 ? 1 : 2;
+      if (room.mySeat > 1 || c4Turn !== myC4Turn) return;
+      if (!room.isHost) {
+        room.sendAction({ type: 'C4_DROP', col });
+        return;
+      }
+    } else if (c4Mode !== 'pass-play' && c4Turn !== 1) {
+      return;
+    }
+    dropDisc(col);
+  };
+
+  const onC4Reset = (nextMode?: 'vs-bot' | 'pass-play') => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'C4_RESET' });
+      return;
+    }
+    resetC4(nextMode);
   };
 
   // --- TAB 3: FAKE ARTIST (ফেক আর্টিস্ট — Pass & Play Drawing Spy) ---
@@ -616,10 +745,29 @@ export const OfflinePartyDuelGame: React.FC = () => {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[#050a10] text-slate-100">
+    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[radial-gradient(ellipse_at_top,#1f1433_0%,#050a10_70%)] text-slate-100">
       <div className="max-w-5xl mx-auto space-y-4">
+        <OnlineRoomBar
+          title="Party Online Hub (Reflex 4P & Connect 4)"
+          maxPlayers={4}
+          status={room.status}
+          roomCode={room.roomCode}
+          isHost={room.isHost}
+          mySeat={room.mySeat}
+          players={room.players}
+          error={room.error}
+          transport={room.transport}
+          seatLabels={['P1', 'P2', 'P3', 'P4']}
+          onCreateRoom={() => {
+            setC4Mode('pass-play');
+            room.createRoom();
+          }}
+          onJoinRoom={room.joinRoom}
+          onLeaveRoom={room.leaveRoom}
+          onClearError={room.clearError}
+        />
         {/* Top Bar with Tabs + Championship Scoreboard Badge + Global Mute */}
-        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0b131e] border border-slate-800 rounded-xl p-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#0b131e]/95 border border-slate-800 rounded-xl p-3">
           <div className="flex items-center gap-2">
             <Users className="w-5 h-5 text-amber-400" />
             <div>
@@ -736,7 +884,7 @@ export const OfflinePartyDuelGame: React.FC = () => {
                 {roundState === 'match-over' ? <Crown className="w-6 h-6 text-amber-400" /> : <Zap className="w-6 h-6" />}
                 <span>{roundBanner}</span>
               </div>
-              {(roundState === 'idle' || roundState === 'round-over' || roundState === 'match-over') && (
+              {(!room.isOnline || room.isHost) && (roundState === 'idle' || roundState === 'round-over' || roundState === 'match-over') && (
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
@@ -798,13 +946,19 @@ export const OfflinePartyDuelGame: React.FC = () => {
 
                     <button
                       type="button"
-                      disabled={disabled || seat.kind === 'bot'}
-                      onPointerDown={() => handleSeatTap(seat.id)}
-                      className="h-28 rounded-xl bg-slate-950/75 hover:bg-slate-900/90 active:scale-[0.98] border border-white/15 flex flex-col items-center justify-center gap-1 disabled:opacity-60"
+                      disabled={disabled || seat.kind === 'bot' || (room.isOnline && seat.id !== room.mySeat)}
+                      onPointerDown={() => onReflexTap(seat.id)}
+                      className="h-28 rounded-xl bg-slate-950/75 hover:bg-slate-900/90 active:scale-[0.98] border border-white/15 flex flex-col items-center justify-center gap-1 disabled:opacity-55"
                     >
                       <span className="font-mono text-3xl font-black text-white">{seat.score} / 5</span>
                       <span className="text-xs font-semibold text-slate-300">
-                        {seat.kind === 'human' ? 'TAP HERE ON GREEN' : seat.kind === 'bot' ? 'Auto Bot Reflex' : 'Seat Disabled'}
+                        {room.isOnline && seat.id === room.mySeat
+                          ? 'YOUR PAD — TAP ON GREEN'
+                          : seat.kind === 'human'
+                            ? room.isOnline ? 'Remote Player Pad' : 'TAP HERE ON GREEN'
+                            : seat.kind === 'bot'
+                              ? 'Auto Bot Reflex'
+                              : 'Seat Disabled'}
                       </span>
                     </button>
                   </div>
@@ -824,7 +978,7 @@ export const OfflinePartyDuelGame: React.FC = () => {
                     <button
                       key={`${r}-${c}`}
                       type="button"
-                      onClick={() => (c4Mode === 'pass-play' || c4Turn === 1) && dropDisc(c)}
+                      onClick={() => onC4Drop(c)}
                       className={`aspect-square rounded-full border-2 border-blue-950 shadow-inner transition-colors ${
                         cell === 1
                           ? 'bg-rose-500'
@@ -844,33 +998,35 @@ export const OfflinePartyDuelGame: React.FC = () => {
                 <h4 className="font-display text-lg font-bold text-white">Connect 4</h4>
                 <button
                   type="button"
-                  onClick={() => resetC4()}
+                  onClick={() => onC4Reset()}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-xs font-semibold text-amber-300"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Reset</span>
                 </button>
               </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => resetC4('vs-bot')}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold border ${
-                    c4Mode === 'vs-bot' ? 'bg-cyan-500 border-cyan-400 text-slate-950' : 'bg-slate-900 border-slate-700 text-slate-300'
-                  }`}
-                >
-                  vs Bot AI
-                </button>
-                <button
-                  type="button"
-                  onClick={() => resetC4('pass-play')}
-                  className={`py-2 px-3 rounded-lg text-xs font-bold border ${
-                    c4Mode === 'pass-play' ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'bg-slate-900 border-slate-700 text-slate-300'
-                  }`}
-                >
-                  2P Pass &amp; Play
-                </button>
-              </div>
+              {!room.isOnline && (
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onC4Reset('vs-bot')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold border ${
+                      c4Mode === 'vs-bot' ? 'bg-cyan-500 border-cyan-400 text-slate-950' : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    vs Bot AI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onC4Reset('pass-play')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold border ${
+                      c4Mode === 'pass-play' ? 'bg-emerald-500 border-emerald-400 text-slate-950' : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    2P Pass &amp; Play
+                  </button>
+                </div>
+              )}
               <div className="rounded-lg bg-slate-950 border border-slate-800 p-3 text-sm font-bold">
                 {c4Winner === 1
                   ? 'Red (Player 1) Wins!'

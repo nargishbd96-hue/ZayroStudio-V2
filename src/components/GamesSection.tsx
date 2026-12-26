@@ -36,7 +36,7 @@ import { MelonSlicesGame } from './MelonSlicesGame';
 import { submitLeaderboardScoreFirestore } from '../lib/firestoreOnline';
 import { DiamondSnakeGame } from './DiamondSnakeGame';
 import { ZayroGamesPortal } from '../games/ZayroGamesPortal';
-import { ZAYRO_GAMES } from '../games/zayroGamesMeta';
+import { ZAYRO_GAMES, ZayroGameId } from '../games/zayroGamesMeta';
 import { CodmArenaGame } from '../games/codm/CodmArenaGame';
 
 interface GamesSectionProps {
@@ -53,6 +53,7 @@ interface GamesSectionProps {
   subscribeWsEvent?: (handler: (event: string, payload: unknown) => void) => () => void;
   wsConnected?: boolean;
   selfSocketId?: string | null;
+  requestedGame?: { gameId: ZayroGameId; nonce: number } | null;
 }
 
 type StudioGameId = 'voxel-dash' | 'melon-slices' | 'diamond-snake';
@@ -307,6 +308,7 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   subscribeWsEvent,
   wsConnected,
   selfSocketId,
+  requestedGame,
 }) => {
   const { studioUser, authFetch, recordMiniGameScore, isOfflineMode, enterOnlineMode } = useAuth();
   const { faceCamOn, camLoading, toggleFaceCam, setInlineHostActive } = useFaceCam();
@@ -353,6 +355,12 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
     }
     return 'zayro';
   });
+
+  useEffect(() => {
+    if (requestedGame) {
+      setHubView('zayro');
+    }
+  }, [requestedGame]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -926,7 +934,7 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
       </div>
 
       {hubView === 'zayro' ? (
-        <ZayroGamesPortal />
+        <ZayroGamesPortal requestedGame={requestedGame} />
       ) : hubView === 'codm' ? (
         <CodmArenaGame
           sendWsEvent={sendWsEvent}

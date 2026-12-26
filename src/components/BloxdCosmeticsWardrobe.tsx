@@ -6,6 +6,10 @@ import {
   BloxdCosmeticsResolveResponse,
 } from '../lib/bloxdCharacter';
 import { useAuth } from '../context/AuthContext';
+import {
+  getBloxdCosmeticsCatalog,
+  resolveBloxdCosmetics,
+} from '../lib/bloxdCosmeticsClient';
 
 interface BloxdCosmeticsWardrobeProps {
   equippedCosmetics: Record<string, string>;
@@ -84,50 +88,22 @@ export const BloxdCosmeticsWardrobe: React.FC<BloxdCosmeticsWardrobeProps> = ({
   const [viewMode, setViewMode] = useState<'browse' | 'equipped'>('browse');
 
   useEffect(() => {
-    if (isOfflineMode) {
+    try {
+      setLoadingCatalog(true);
+      const data = getBloxdCosmeticsCatalog();
+      setCatalog(data);
+    } catch (err) {
+      onError(err instanceof Error ? err.message : 'Failed to load cosmetics catalog.');
+    } finally {
       setLoadingCatalog(false);
-      return;
     }
-    let active = true;
-    setLoadingCatalog(true);
-    fetch('/api/bloxd/cosmetics')
-      .then(async (r) => {
-        const data = (await r.json().catch(() => ({}))) as BloxdCosmeticsCatalogResponse & {
-          error?: string;
-        };
-        if (!r.ok || !data.items) {
-          throw new Error(data.error || 'Could not load Bloxd cosmetics catalog.');
-        }
-        if (active) setCatalog(data);
-      })
-      .catch((err) => {
-        if (active) {
-          onError(err instanceof Error ? err.message : 'Failed to load cosmetics catalog.');
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingCatalog(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [isOfflineMode, onError]);
+  }, [onError]);
 
   const applyCosmetics = useCallback(
     async (nextMap: Record<string, string>) => {
       setResolving(true);
       try {
-        const resp = await fetch('/api/bloxd/cosmetics/resolve', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ cosmetics: nextMap }),
-        });
-        const data = (await resp.json().catch(() => ({}))) as BloxdCosmeticsResolveResponse & {
-          error?: string;
-        };
-        if (!resp.ok || !Array.isArray(data.tiles)) {
-          throw new Error(data.error || 'Could not apply selected cosmetic.');
-        }
+        const data = resolveBloxdCosmetics(nextMap);
         onApplyResolved(data);
       } catch (err) {
         onError(err instanceof Error ? err.message : 'Failed to apply cosmetic.');

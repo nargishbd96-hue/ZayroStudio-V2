@@ -33,6 +33,7 @@ import {
   composeOfficialBloxdSkin,
   createCharacterFromPlayerName,
 } from '../lib/bloxdCharacter';
+import { fetchBloxdPlayerLook } from '../lib/bloxdCosmeticsClient';
 import { createStarterDemoPackInputs, vibrantTintToDataUrl } from '../lib/bloxdPackGenerator';
 import { Bloxd3DViewer, Bloxd3DViewerHandle, StudioLightingTheme } from './Bloxd3DViewer';
 
@@ -1017,13 +1018,7 @@ export const ThumbnailMakerSection: React.FC = () => {
       setFetchingLook(true);
       setStudioStatus(null);
       try {
-        const resp = await fetch(`/api/bloxd/player?input=${encodeURIComponent(trimmed)}`);
-        const data = (await resp.json().catch(() => ({}))) as OfficialBloxdLookResponse & {
-          error?: string;
-        };
-        if (!resp.ok || !data.name || !Array.isArray(data.tiles)) {
-          throw new Error(data.error || 'Could not find that Bloxd.io player.');
-        }
+        const data = await fetchBloxdPlayerLook(trimmed);
 
         const composed = await composeOfficialBloxdSkin(
           data.tiles,

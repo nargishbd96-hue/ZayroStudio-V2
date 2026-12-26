@@ -1,6 +1,6 @@
 {
   "name": "Zayro Studio",
-  "description": "Dark-themed Bloxd.io gaming community hub for @bloxd-ZayroYT featuring YouTube showcases, real-time chat media, resource packs, and playable mini-games.",
+  "description": "The best Bloxd.io tool forever — create 3D animations, custom texture packs, skins & thumbnails, play 17+ HD offline and online multiplayer games, track live studio analytics, and explore everything with interactive tutorials and zayro:// shortcuts.",
   "requestFramePermissions": ["camera", "microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

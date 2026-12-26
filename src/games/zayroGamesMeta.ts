@@ -29,41 +29,49 @@ export interface ZayroGameMeta {
   accentSecondary: string;
   controls: string;
   description: string;
+  supportsOnlineMp?: boolean;
+  playerBadge?: string;
 }
 
 export const ZAYRO_GAMES: ZayroGameMeta[] = [
   {
     id: 'ludo-king',
-    title: 'Ludo King Offline (1-4P)',
-    subtitle: 'Board · Pass & Play / Bot',
+    title: 'Ludo King Arena (1-4P)',
+    subtitle: 'Online P2P · Pass & Play / Bot',
     category: 'Board',
     rating: 4.9,
     accent: '#facc15',
     accentSecondary: '#ef4444',
-    controls: 'Tap Roll Dice · Tap Highlighted Token · Set 1–4 Human / Bot Seats',
-    description: 'Classic Ludo King board with 8 safe stars, bonus rolls on 6/capture/home, 1–4 Pass & Play friends or smart Bot AI — 100% offline.',
+    controls: 'Create/Join Room Code · Roll Dice · Tap Highlighted Token',
+    description: 'Classic Ludo King board with 8 safe stars, bonus rolls, live 2–4P Online Multiplayer rooms, Pass & Play friends, or smart Bot AI.',
+    supportsOnlineMp: true,
+    playerBadge: '1–4P ONLINE',
   },
   {
     id: 'carrom-board',
     title: 'Carrom Board Pro',
-    subtitle: 'Physics · 2P & Bot',
+    subtitle: 'Online P2P · 2P & Bot',
     category: 'Board',
     rating: 4.9,
     accent: '#fbbf24',
     accentSecondary: '#ef4444',
-    controls: 'Slide Striker · Drag Backward to Aim & Release',
-    description: 'Smooth 60fps physics Carrom board with White/Black coins, Red Queen cover rule, vs Bot AI or 2-Player Pass & Play.',
+    controls: 'Create/Join Room · Slide Striker · Drag Back to Shoot',
+    description: 'Smooth 60fps physics Carrom board with White/Black coins, Red Queen cover rule, live 2P Online P2P rooms, vs Bot AI, or Pass & Play.',
+    supportsOnlineMp: true,
+    playerBadge: '2P ONLINE',
   },
   {
     id: 'chess-pro',
-    title: 'Chess Pro (Offline)',
-    subtitle: 'Chess · 2P & Bot AI',
+    title: 'Chess Pro Arena',
+    subtitle: 'Online P2P · 2P & Bot AI',
     category: 'Strategy',
     rating: 4.9,
     accent: '#34d399',
     accentSecondary: '#ebecd0',
-    controls: 'Click Piece · Legal Highlights · Undo · Auto-Flip 2P',
-    description: 'Chess.com-style tactical 8×8 Chess with castling, en passant, pawn promotion, minimax Bot AI & 2-Player Pass & Play.',
+    controls: 'Create/Join Room · Click Piece · Legal Highlights · Auto-Flip',
+    description: 'Tactical 8×8 Chess with castling, en passant, pawn promotion, live 2P Online rooms, minimax Bot AI & Pass & Play.',
+    supportsOnlineMp: true,
+    playerBadge: '2P ONLINE',
   },
   {
     id: 'laser-aim',
@@ -79,13 +87,15 @@ export const ZAYRO_GAMES: ZayroGameMeta[] = [
   {
     id: 'party-duel-4p',
     title: '1-2-3-4 Player Party Hub',
-    subtitle: 'Pass & Play + Bots',
+    subtitle: 'Online P2P · Pass & Play + Bots',
     category: 'Board',
     rating: 4.8,
     accent: '#f43f5e',
     accentSecondary: '#22d3ee',
-    controls: 'Keys Q / P / Z / M or Tap Corner Pads · Connect 4 Disc Drop',
-    description: 'Play 4-Player Reflex Duel (mix Human Pass & Play and Bot AI seats) plus 2P/Bot Connect 4 right on one screen!',
+    controls: 'Create/Join Room · Corner Pads / Q-P-Z-M · Connect 4 Drop',
+    description: 'Play 4-Player Reflex Duel & Connect 4 online with friends using room codes, or mix Human Pass & Play, Fake Artist & Bot AI locally!',
+    supportsOnlineMp: true,
+    playerBadge: '2–4P ONLINE',
   },
   {
     id: 'pro-reflex',

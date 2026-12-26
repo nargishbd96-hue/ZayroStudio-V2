@@ -1,7 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bot, RotateCcw, Trophy, Users } from 'lucide-react';
+import { Bot, Globe, RotateCcw, Trophy, Users } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { zayroSfx } from './zayroAudio';
 import { saveZayroHighScore } from './zayroGamesMeta';
+import { useOnlineRoom } from './multiplayer/useOnlineRoom';
+import { OnlineRoomBar } from './multiplayer/OnlineRoomBar';
 
 type CarromMode = 'vs-bot' | 'pass-play';
 type PieceKind = 'white' | 'black' | 'queen' | 'striker';
@@ -92,7 +95,25 @@ function createInitialDiscs(): Disc[] {
   return discs;
 }
 
+interface CarromOnlineState {
+  discs: Disc[];
+  turn: 1 | 2;
+  strikerX: number;
+  queenOwner: 0 | 1 | 2;
+  queenPendingCover: 0 | 1 | 2;
+  statusText: string;
+  winner: 0 | 1 | 2;
+  counts: { whiteLeft: number; blackLeft: number; p1Score: number; p2Score: number };
+  isMoving: boolean;
+}
+
+type CarromOnlineAction =
+  | { type: 'SLIDE'; x: number }
+  | { type: 'STRIKE'; x: number; vx: number; vy: number }
+  | { type: 'RESET' };
+
 export const OfflineCarromGame: React.FC = () => {
+  const { studioUser } = useAuth();
   const [mode, setMode] = useState<CarromMode>('vs-bot');
   const [turn, setTurn] = useState<1 | 2>(1);
   const [strikerX, setStrikerX] = useState<number>(CENTER);
@@ -111,6 +132,14 @@ export const OfflineCarromGame: React.FC = () => {
   const queenPendingRef = useRef<0 | 1 | 2>(0);
   const queenOwnerRef = useRef<0 | 1 | 2>(0);
   const winnerRef = useRef<0 | 1 | 2>(0);
+  const countsRef = useRef(counts);
+  const statusTextRef = useRef(statusText);
+  const lastSyncRef = useRef(0);
+  const onlineActiveRef = useRef(false);
+  const onlineIsHostRef = useRef(false);
+  const remoteResetRef = useRef<() => void>(() => {});
+  const remoteStrikeRef = useRef<(x: number, vx: number, vy: number) => void>(() => {});
+  const remoteSlideRef = useRef<(x: number) => void>(() => {});
 
   const shotPocketedRef = useRef<{ white: number; black: number; queen: boolean; striker: boolean }>({
     white: 0,
@@ -130,6 +159,80 @@ export const OfflineCarromGame: React.FC = () => {
   useEffect(() => { queenPendingRef.current = queenPendingCover; }, [queenPendingCover]);
   useEffect(() => { queenOwnerRef.current = queenOwner; }, [queenOwner]);
   useEffect(() => { winnerRef.current = winner; }, [winner]);
+  useEffect(() => { countsRef.current = counts; }, [counts]);
+  useEffect(() => { statusTextRef.current = statusText; }, [statusText]);
+
+  const room = useOnlineRoom<CarromOnlineState, CarromOnlineAction>({
+    gameId: 'carrom-board',
+    maxPlayers: 2,
+    localName: studioUser?.name || studioUser?.username || 'Player',
+    onRemoteState: (remote) => {
+      if (!remote || !Array.isArray(remote.discs)) return;
+      discsRef.current = remote.discs;
+      movingRef.current = remote.isMoving;
+      setIsMoving(remote.isMoving);
+      setTurn(remote.turn);
+      turnRef.current = remote.turn;
+      setStrikerX(remote.strikerX);
+      setQueenOwner(remote.queenOwner);
+      queenOwnerRef.current = remote.queenOwner;
+      setQueenPendingCover(remote.queenPendingCover);
+      queenPendingRef.current = remote.queenPendingCover;
+      setStatusText(remote.statusText);
+      setWinner(remote.winner);
+      winnerRef.current = remote.winner;
+      setCounts(remote.counts);
+    },
+    onRemoteAction: (action, fromSeat) => {
+      if (action.type === 'RESET') {
+        remoteResetRef.current();
+        return;
+      }
+      const actorTurn: 1 | 2 = fromSeat === 0 ? 1 : 2;
+      if (turnRef.current !== actorTurn || movingRef.current || winnerRef.current !== 0) return;
+      if (action.type === 'SLIDE') {
+        remoteSlideRef.current(action.x);
+      } else if (action.type === 'STRIKE') {
+        remoteStrikeRef.current(action.x, action.vx, action.vy);
+      }
+    },
+    onPeerReady: () => {
+      room.broadcastState({
+        discs: discsRef.current.map((d) => ({ ...d })),
+        turn: turnRef.current,
+        strikerX: discsRef.current.find((d) => d.kind === 'striker')?.x ?? CENTER,
+        queenOwner: queenOwnerRef.current,
+        queenPendingCover: queenPendingRef.current,
+        statusText: statusTextRef.current,
+        winner: winnerRef.current,
+        counts: countsRef.current,
+        isMoving: movingRef.current,
+      });
+    },
+  });
+
+  useEffect(() => {
+    onlineActiveRef.current = room.isOnline;
+    onlineIsHostRef.current = room.isHost;
+  }, [room.isOnline, room.isHost]);
+
+  const emitHostSnapshot = useCallback(() => {
+    if (!onlineActiveRef.current || !onlineIsHostRef.current) return;
+    room.broadcastState({
+      discs: discsRef.current.map((d) => ({ ...d })),
+      turn: turnRef.current,
+      strikerX: discsRef.current.find((d) => d.kind === 'striker')?.x ?? CENTER,
+      queenOwner: queenOwnerRef.current,
+      queenPendingCover: queenPendingRef.current,
+      statusText: statusTextRef.current,
+      winner: winnerRef.current,
+      counts: countsRef.current,
+      isMoving: movingRef.current,
+    });
+  }, [room.broadcastState]);
+
+  const emitHostSnapshotRef = useRef(emitHostSnapshot);
+  useEffect(() => { emitHostSnapshotRef.current = emitHostSnapshot; }, [emitHostSnapshot]);
 
   const placeStrikerForTurn = useCallback((nextTurn: 1 | 2, xVal = CENTER) => {
     const striker = discsRef.current.find((d) => d.kind === 'striker');
@@ -282,15 +385,16 @@ export const OfflineCarromGame: React.FC = () => {
     placeStrikerForTurn(nextTurn, CENTER);
     setStatusText(
       msg +
-        (nextTurn === 2 && modeRef.current === 'vs-bot'
+        (nextTurn === 2 && !onlineActiveRef.current && modeRef.current === 'vs-bot'
           ? ' Bot is aiming...'
           : ` ${nextTurn === 1 ? 'P1 (White)' : 'P2 (Black)'} to play.`)
     );
+    window.setTimeout(() => emitHostSnapshotRef.current(), 0);
   }, [placeStrikerForTurn, returnOnePieceToCenter]);
 
-  // Bot AI shot trigger
+  // Bot AI shot trigger (disabled in online mode)
   useEffect(() => {
-    if (mode !== 'vs-bot' || turn !== 2 || isMoving || winner !== 0) return;
+    if (room.isOnline || mode !== 'vs-bot' || turn !== 2 || isMoving || winner !== 0) return;
     const timer = window.setTimeout(() => {
       if (turnRef.current !== 2 || movingRef.current || winnerRef.current !== 0) return;
       const discs = discsRef.current;
@@ -359,7 +463,7 @@ export const OfflineCarromGame: React.FC = () => {
       }
     }, 850);
     return () => window.clearTimeout(timer);
-  }, [mode, turn, isMoving, winner]);
+  }, [room.isOnline, mode, turn, isMoving, winner]);
 
   // Physics + Render RAF Loop
   useEffect(() => {
@@ -584,7 +688,14 @@ export const OfflineCarromGame: React.FC = () => {
     };
 
     const loop = () => {
-      if (movingRef.current) stepPhysics();
+      if (movingRef.current && (!onlineActiveRef.current || onlineIsHostRef.current)) {
+        stepPhysics();
+        const now = performance.now();
+        if (onlineActiveRef.current && onlineIsHostRef.current && now - lastSyncRef.current > 60) {
+          lastSyncRef.current = now;
+          emitHostSnapshotRef.current();
+        }
+      }
       drawBoard();
       rafId = requestAnimationFrame(loop);
     };
@@ -602,7 +713,44 @@ export const OfflineCarromGame: React.FC = () => {
     };
   };
 
-  const canHumanShoot = !isMoving && winner === 0 && (mode === 'pass-play' || turn === 1);
+  const myTurnNum: 1 | 2 = room.isOnline ? (room.mySeat === 0 ? 1 : 2) : turn;
+  const canHumanShoot = !isMoving && winner === 0 && (
+    room.isOnline ? turn === myTurnNum : mode === 'pass-play' || turn === 1
+  );
+
+  useEffect(() => {
+    remoteResetRef.current = () => {
+      resetGame('pass-play');
+      window.setTimeout(() => emitHostSnapshotRef.current(), 0);
+    };
+    remoteSlideRef.current = (xVal: number) => {
+      const clamped = Math.max(BASELINE_X_MIN, Math.min(BASELINE_X_MAX, xVal));
+      setStrikerX(clamped);
+      const striker = discsRef.current.find((d) => d.kind === 'striker');
+      if (striker) {
+        striker.x = clamped;
+        striker.y = turnRef.current === 1 ? BASELINE_Y_P1 : BASELINE_Y_P2;
+      }
+      emitHostSnapshotRef.current();
+    };
+    remoteStrikeRef.current = (xVal: number, vx: number, vy: number) => {
+      const striker = discsRef.current.find((d) => d.kind === 'striker');
+      if (!striker) return;
+      const clamped = Math.max(BASELINE_X_MIN, Math.min(BASELINE_X_MAX, xVal));
+      striker.x = clamped;
+      striker.y = turnRef.current === 1 ? BASELINE_Y_P1 : BASELINE_Y_P2;
+      const spd = Math.hypot(vx, vy);
+      const cap = Math.min(23, spd);
+      striker.vx = spd > 0 ? (vx / spd) * cap : 0;
+      striker.vy = spd > 0 ? (vy / spd) * cap : 0;
+      setStrikerX(clamped);
+      shotPocketedRef.current = { white: 0, black: 0, queen: false, striker: false };
+      movingRef.current = true;
+      setIsMoving(true);
+      zayroSfx.whoosh();
+      emitHostSnapshotRef.current();
+    };
+  }, [resetGame]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (!canHumanShoot) return;
@@ -633,12 +781,21 @@ export const OfflineCarromGame: React.FC = () => {
     if (dist < 10) return;
 
     const power = Math.min(23, Math.max(4, dist * 0.2));
-    striker.vx = (dx / dist) * power;
-    striker.vy = (dy / dist) * power;
+    const vx = (dx / dist) * power;
+    const vy = (dy / dist) * power;
+
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'STRIKE', x: striker.x, vx, vy });
+      return;
+    }
+
+    striker.vx = vx;
+    striker.vy = vy;
     shotPocketedRef.current = { white: 0, black: 0, queen: false, striker: false };
     movingRef.current = true;
     setIsMoving(true);
     zayroSfx.whoosh();
+    emitHostSnapshotRef.current();
   };
 
   const handleSliderChange = (val: number) => {
@@ -649,13 +806,46 @@ export const OfflineCarromGame: React.FC = () => {
       striker.x = val;
       striker.y = turn === 1 ? BASELINE_Y_P1 : BASELINE_Y_P2;
     }
+    if (room.isOnline) {
+      if (room.isHost) emitHostSnapshotRef.current();
+      else room.sendAction({ type: 'SLIDE', x: val });
+    }
+  };
+
+  const handleResetClick = (nextMode?: CarromMode) => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'RESET' });
+      return;
+    }
+    resetGame(nextMode);
+    window.setTimeout(() => emitHostSnapshotRef.current(), 0);
   };
 
   return (
-    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[#050a10] text-slate-100">
-      <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[radial-gradient(ellipse_at_top,#2a180d_0%,#050a10_70%)] text-slate-100">
+      <div className="max-w-5xl mx-auto space-y-3">
+        <OnlineRoomBar
+          title="Carrom Online Arena (2P)"
+          maxPlayers={2}
+          status={room.status}
+          roomCode={room.roomCode}
+          isHost={room.isHost}
+          mySeat={room.mySeat}
+          players={room.players}
+          error={room.error}
+          transport={room.transport}
+          seatLabels={['P1 White', 'P2 Black']}
+          onCreateRoom={() => {
+            resetGame('pass-play');
+            room.createRoom();
+          }}
+          onJoinRoom={room.joinRoom}
+          onLeaveRoom={room.leaveRoom}
+          onClearError={room.clearError}
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 flex flex-col items-center gap-3">
-          <div className="relative rounded-2xl overflow-hidden border-2 border-amber-700/60 shadow-2xl bg-[#451a03] w-full max-w-[520px] aspect-square">
+          <div className="relative rounded-2xl overflow-hidden border-2 border-amber-500/60 shadow-[0_0_40px_rgba(245,158,11,0.18)] bg-[#451a03] w-full max-w-[520px] aspect-square">
             <canvas
               ref={canvasRef}
               width={SIZE}
@@ -670,7 +860,7 @@ export const OfflineCarromGame: React.FC = () => {
           <div className="w-full max-w-[520px] rounded-xl bg-[#0b131e] border border-slate-800 px-4 py-3 space-y-1.5">
             <div className="flex items-center justify-between text-xs text-slate-300">
               <span className="font-semibold">
-                {canHumanShoot ? 'Position Striker Left / Right' : isMoving ? 'Pieces in motion...' : 'Waiting...'}
+                {canHumanShoot ? 'Position Striker Left / Right' : isMoving ? 'Pieces in motion...' : 'Waiting for opponent...'}
               </span>
               <span className="font-mono text-amber-300 text-[11px]">Drag striker backward to shoot</span>
             </div>
@@ -687,12 +877,15 @@ export const OfflineCarromGame: React.FC = () => {
         </div>
 
         <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-xl bg-[#0b131e] border border-slate-800 p-4 space-y-3">
+          <div className="rounded-xl bg-[#0b131e]/95 border border-slate-800 p-4 space-y-3 shadow-xl">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-lg font-bold text-white">Carrom Board Pro</h3>
+              <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                <span>Carrom Board Pro</span>
+                {room.isOnline && <Globe className="w-4 h-4 text-emerald-400" />}
+              </h3>
               <button
                 type="button"
-                onClick={() => resetGame()}
+                onClick={() => handleResetClick()}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-amber-300"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -700,41 +893,53 @@ export const OfflineCarromGame: React.FC = () => {
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => resetGame('vs-bot')}
-                className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
-                  mode === 'vs-bot'
-                    ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
-                }`}
-              >
-                <Bot className="w-3.5 h-3.5" />
-                <span>vs Bot AI</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => resetGame('pass-play')}
-                className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
-                  mode === 'pass-play'
-                    ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>2P Pass &amp; Play</span>
-              </button>
-            </div>
+            {!room.isOnline && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleResetClick('vs-bot')}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
+                    mode === 'vs-bot'
+                      ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>vs Bot AI</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleResetClick('pass-play')}
+                  className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
+                    mode === 'pass-play'
+                      ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                      : 'bg-slate-900 border-slate-700 text-slate-300'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>2P Pass &amp; Play</span>
+                </button>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3 pt-1">
               <div className={`p-3 rounded-xl border ${turn === 1 && winner === 0 ? 'border-cyan-400 bg-cyan-500/10' : 'border-slate-800 bg-slate-950/70'}`}>
-                <div className="text-[11px] font-bold text-slate-300">Player 1 (White)</div>
+                <div className="text-[11px] font-bold text-slate-300 truncate">
+                  {room.isOnline
+                    ? room.players.find((p) => p.seat === 0)?.name || 'P1 (White)'
+                    : 'Player 1 (White)'}
+                </div>
                 <div className="font-mono text-xl font-bold text-white mt-0.5">{counts.p1Score} pts</div>
                 <div className="text-[11px] text-slate-400">{counts.whiteLeft} coins left</div>
               </div>
               <div className={`p-3 rounded-xl border ${turn === 2 && winner === 0 ? 'border-amber-400 bg-amber-500/10' : 'border-slate-800 bg-slate-950/70'}`}>
-                <div className="text-[11px] font-bold text-slate-300">{mode === 'vs-bot' ? 'Bot (Black)' : 'Player 2 (Black)'}</div>
+                <div className="text-[11px] font-bold text-slate-300 truncate">
+                  {room.isOnline
+                    ? room.players.find((p) => p.seat === 1)?.name || 'Waiting P2...'
+                    : mode === 'vs-bot'
+                      ? 'Bot (Black)'
+                      : 'Player 2 (Black)'}
+                </div>
                 <div className="font-mono text-xl font-bold text-amber-300 mt-0.5">{counts.p2Score} pts</div>
                 <div className="text-[11px] text-slate-400">{counts.blackLeft} coins left</div>
               </div>
@@ -751,6 +956,7 @@ export const OfflineCarromGame: React.FC = () => {
               <p>• Pocketing the Red Queen (+3 pts) requires covering with your own coin.</p>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

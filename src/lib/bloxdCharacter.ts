@@ -21,9 +21,14 @@ export type BloxdPose =
 
 export interface BloxdOfficialAttachPart {
   bone: string;
-  textureName: string;
+  boneName?: string;
+  modelName?: string;
+  category?: string;
+  cosmeticId?: string;
+  textureName?: string;
   textureUrl: string;
   tint?: number[];
+  fallbackColor?: string;
   parts: Array<{
     positions: number[];
     uvs: number[];

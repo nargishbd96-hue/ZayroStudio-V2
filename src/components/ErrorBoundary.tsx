@@ -31,7 +31,8 @@ export class ErrorBoundary extends React.Component<
   override render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-[#0f172a] text-slate-100 flex items-center justify-center p-6">
+        <div className="app-stage bg-[#050a10] text-slate-100">
+          <div className="app-aspect-frame bg-[#0f172a] items-center justify-center p-6">
           <div className="max-w-md w-full bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-4">
             <div className="flex items-center gap-3 text-amber-400">
               <AlertTriangle className="w-6 h-6 shrink-0" />
@@ -48,6 +49,7 @@ export class ErrorBoundary extends React.Component<
               <RotateCcw className="w-4 h-4" />
               Reload Studio
             </button>
+          </div>
           </div>
         </div>
       );

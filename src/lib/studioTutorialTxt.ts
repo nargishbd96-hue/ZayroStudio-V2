@@ -1,3 +1,5 @@
+import { ZAYRO_URL_DIRECTORY } from './zayroProtocol';
+
 export type TutorialModeKey = 'Offline Mode' | 'Online Mode' | 'Desktop App';
 export type TutorialHubKey =
   | 'Startup & Top Bar'
@@ -724,8 +726,17 @@ export function buildCompleteTutorialTxt(appOrigin: string): string {
     ...formatGroup('I. ONLINE MODE > GAMES HUB', (i) => i.mode === 'Online Mode' && i.hub === 'Games Hub'),
     ...formatGroup('J. WINDOWS DESKTOP PACKAGE (.ZIP & .EXE)', (i) => i.mode === 'Desktop App'),
     '--------------------------------------------------------------------------------',
+    `K. ZAYRO:// DIRECT URL SHORTCUTS (${ZAYRO_URL_DIRECTORY.length} URLS — TYPE IN TOP URL BAR)`,
+    '--------------------------------------------------------------------------------',
+    ...ZAYRO_URL_DIRECTORY.flatMap((entry) => [
+      `  • [${entry.category}] ${entry.url}`,
+      `      -> ${entry.label}: ${entry.description}`,
+    ]),
+    '',
+    '--------------------------------------------------------------------------------',
     'KEY SHORTCUTS & PRO TIPS',
     '--------------------------------------------------------------------------------',
+    '  - zayro:// URL Bar  : Directly above Search; type e.g. zayro://offline_mode/bloxd_studio/creator_studio/texture_maker',
     '  - Global Search Box : Press/click in top bar or Hub Selector to jump anywhere.',
     '  - Blockbench 3D     : G (Move), R (Rotate), S (Scale), A (Add), B (Paint), M (Mirror).',
     '  - Skin Converter UV : Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo).',

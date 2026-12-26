@@ -43,6 +43,7 @@ import {
   createCharacterFromPlayerName,
   mapBloxdRanksToNametagRank,
 } from '../lib/bloxdCharacter';
+import { fetchBloxdPlayerLook } from '../lib/bloxdCosmeticsClient';
 import { BLOXD_STORY_CAST_ROSTER } from '../lib/bloxdCastingRoster';
 import {
   NAMETAG_RANKS,
@@ -276,7 +277,18 @@ export const BloxdHubSection: React.FC = () => {
   const isOwnerUser =
     Boolean(studioUser?.isOwner) ||
     Boolean(studioUser?.username?.toLowerCase().startsWith('zayrobangladesh'));
-  const initialName = isOwnerUser ? 'ZayroBangladeshYT' : studioUser?.name || 'Arthur';
+  const isCleanBloxdUsername = (name?: string) => {
+    if (!name) return false;
+    const clean = name.trim();
+    return clean.length >= 2 && clean.length <= 24 && /^[a-zA-Z0-9_.-]+$/.test(clean);
+  };
+  const initialName = isOwnerUser
+    ? 'ZayroBangladeshYT'
+    : isCleanBloxdUsername(studioUser?.username)
+      ? studioUser!.username
+      : isCleanBloxdUsername(studioUser?.name)
+        ? studioUser!.name
+        : 'ZayroBangladeshYT';
   const [playerQuery, setPlayerQuery] = useState<string>(`bloxd.io/player/${initialName}`);
   const [fetchingLook, setFetchingLook] = useState<boolean>(false);
   const [fetchedLook, setFetchedLook] = useState<OfficialBloxdLookResponse | null>(null);
@@ -399,13 +411,7 @@ export const BloxdHubSection: React.FC = () => {
 
     setFetchingLook(true);
     try {
-      const resp = await fetch(`/api/bloxd/player?input=${encodeURIComponent(trimmed)}`);
-      const data = (await resp.json().catch(() => ({}))) as OfficialBloxdLookResponse & {
-        error?: string;
-      };
-      if (!resp.ok || !data.name || !Array.isArray(data.tiles)) {
-        throw new Error(data.error || 'Could not find that player on Bloxd.io.');
-      }
+      const data = await fetchBloxdPlayerLook(trimmed);
 
       const composed = await composeOfficialBloxdSkin(
         data.tiles,
@@ -1052,7 +1058,7 @@ export const BloxdHubSection: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setPlayerQuery('bloxd.io/player/ZayroBangladeshYT');
-                    void fetchRealBloxdPlayer('bloxd.io/player/ZayroBangladeshYT');
+                    void fetchRealBloxdPlayer('ZayroBangladeshYT');
                   }}
                   className="px-2 py-1 rounded bg-[#080e12] hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-emerald-300 whitespace-nowrap"
                 >
@@ -1062,7 +1068,7 @@ export const BloxdHubSection: React.FC = () => {
                   type="button"
                   onClick={() => {
                     setPlayerQuery('bloxd.io/player/Arthur');
-                    void fetchRealBloxdPlayer('bloxd.io/player/Arthur');
+                    void fetchRealBloxdPlayer('Arthur');
                   }}
                   className="px-2 py-1 rounded bg-[#080e12] hover:bg-slate-800 border border-slate-700 text-[11px] font-semibold text-slate-200 whitespace-nowrap"
                 >

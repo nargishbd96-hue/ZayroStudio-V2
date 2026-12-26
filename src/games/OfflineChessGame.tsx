@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bot, FlipVertical2, RotateCcw, Trophy, Undo2, Users } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Bot, FlipVertical2, Globe, RotateCcw, Trophy, Undo2, Users } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import { zayroSfx } from './zayroAudio';
 import { saveZayroHighScore } from './zayroGamesMeta';
+import { useOnlineRoom } from './multiplayer/useOnlineRoom';
+import { OnlineRoomBar } from './multiplayer/OnlineRoomBar';
 
 type Color = 'w' | 'b';
 type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
@@ -326,15 +329,75 @@ function moveToNotation(state: ChessState, mv: Move): string {
   return `${pChar}${cap ? 'x' : ''}${dest}${mv.promo ? `=${mv.promo.toUpperCase()}` : ''}`;
 }
 
+type ChessHistoryEntry = {
+  state: ChessState;
+  notation?: string;
+  lastMove?: [number, number, number, number];
+};
+
+type ChessOnlineState = {
+  history: ChessHistoryEntry[];
+};
+
+type ChessOnlineAction =
+  | { type: 'MOVE'; mv: Move }
+  | { type: 'RESET' }
+  | { type: 'UNDO' };
+
 export const OfflineChessGame: React.FC = () => {
+  const { studioUser } = useAuth();
   const [mode, setMode] = useState<'vs-bot' | 'pass-play'>('vs-bot');
   const [botDiff, setBotDiff] = useState<'casual' | 'pro'>('pro');
   const [autoFlip, setAutoFlip] = useState(false);
-  const [history, setHistory] = useState<{ state: ChessState; notation?: string; lastMove?: [number, number, number, number] }[]>([
+  const [history, setHistory] = useState<ChessHistoryEntry[]>([
     { state: createInitialState() },
   ]);
   const [selected, setSelected] = useState<[number, number] | null>(null);
   const [pendingPromo, setPendingPromo] = useState<Move | null>(null);
+
+  const historyRef = useRef<ChessHistoryEntry[]>(history);
+  useEffect(() => {
+    historyRef.current = history;
+  }, [history]);
+
+  const applyOnlineMoveRef = useRef<(mv: Move, fromSeat: number) => void>(() => {});
+  const resetOnlineRef = useRef<() => void>(() => {});
+  const undoOnlineRef = useRef<() => void>(() => {});
+
+  const room = useOnlineRoom<ChessOnlineState, ChessOnlineAction>({
+    gameId: 'chess-pro',
+    maxPlayers: 2,
+    localName: studioUser?.name || studioUser?.username || 'Player',
+    onRemoteState: (remote) => {
+      if (!remote || !Array.isArray(remote.history) || remote.history.length === 0) return;
+      setHistory(remote.history);
+      setSelected(null);
+      setPendingPromo(null);
+      if (remote.history.length > historyRef.current.length) {
+        zayroSfx.bounce(1.05);
+      }
+    },
+    onRemoteAction: (action, fromSeat) => {
+      if (action.type === 'MOVE') {
+        applyOnlineMoveRef.current(action.mv, fromSeat);
+      } else if (action.type === 'RESET') {
+        resetOnlineRef.current();
+      } else if (action.type === 'UNDO') {
+        undoOnlineRef.current();
+      }
+    },
+    onPeerReady: () => {
+      // Push latest board state immediately to newly connected opponent
+      room.broadcastState({ history: historyRef.current });
+    },
+  });
+
+  // Broadcast updated history whenever host changes it in online mode
+  useEffect(() => {
+    if (room.isOnline && room.isHost) {
+      room.broadcastState({ history });
+    }
+  }, [history, room.isOnline, room.isHost, room.broadcastState]);
 
   const currentEntry = history[history.length - 1];
   const state = currentEntry.state;
@@ -353,43 +416,93 @@ export const OfflineChessGame: React.FC = () => {
     }
   }, [gameResult, history.length]);
 
-  const commitMove = useCallback((mv: Move) => {
-    const notation = moveToNotation(state, mv);
-    const wasCapture = Boolean(state.board[mv.tr][mv.tc] || mv.epCapture);
-    const nextState = applyMove(state, mv);
-    setHistory((prev) => [...prev, { state: nextState, notation, lastMove: [mv.fr, mv.fc, mv.tr, mv.tc] }]);
+  const commitMoveOnState = useCallback((baseHistory: ChessHistoryEntry[], mv: Move) => {
+    const baseState = baseHistory[baseHistory.length - 1].state;
+    const notation = moveToNotation(baseState, mv);
+    const wasCapture = Boolean(baseState.board[mv.tr][mv.tc] || mv.epCapture);
+    const nextState = applyMove(baseState, mv);
+    setHistory([...baseHistory, { state: nextState, notation, lastMove: [mv.fr, mv.fc, mv.tr, mv.tc] }]);
     setSelected(null);
     setPendingPromo(null);
     if (wasCapture) zayroSfx.slice();
     else zayroSfx.bounce(1.1);
-  }, [state]);
+  }, []);
 
-  // Bot response when Black's turn
+  const commitMove = useCallback((mv: Move) => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'MOVE', mv });
+      setSelected(null);
+      setPendingPromo(null);
+      return;
+    }
+    commitMoveOnState(historyRef.current, mv);
+  }, [commitMoveOnState, room]);
+
   useEffect(() => {
-    if (mode !== 'vs-bot' || state.turn !== 'b' || gameResult) return;
+    applyOnlineMoveRef.current = (mv: Move, fromSeat: number) => {
+      const latestHistory = historyRef.current;
+      const latestState = latestHistory[latestHistory.length - 1].state;
+      const expectedColor: Color = fromSeat === 0 ? 'w' : 'b';
+      if (latestState.turn !== expectedColor) return;
+      const legal = getLegalMoves(latestState);
+      const valid = legal.find(
+        (m) => m.fr === mv.fr && m.fc === mv.fc && m.tr === mv.tr && m.tc === mv.tc && m.promo === mv.promo
+      );
+      if (valid) commitMoveOnState(latestHistory, valid);
+    };
+  }, [commitMoveOnState]);
+
+  // Bot response when Black's turn (offline vs-bot only)
+  useEffect(() => {
+    if (room.isOnline || mode !== 'vs-bot' || state.turn !== 'b' || gameResult) return;
     const t = window.setTimeout(() => {
       const mv = pickBotMove(state, botDiff === 'pro' ? 2 : 1);
       if (mv) commitMove(mv);
     }, 380);
     return () => window.clearTimeout(t);
-  }, [mode, state, gameResult, botDiff, commitMove]);
+  }, [room.isOnline, mode, state, gameResult, botDiff, commitMove]);
 
-  const resetGame = (nextMode?: 'vs-bot' | 'pass-play') => {
+  const resetGameLocal = useCallback((nextMode?: 'vs-bot' | 'pass-play') => {
     if (nextMode) setMode(nextMode);
     setHistory([{ state: createInitialState() }]);
     setSelected(null);
     setPendingPromo(null);
+  }, []);
+
+  const resetGame = (nextMode?: 'vs-bot' | 'pass-play') => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'RESET' });
+      return;
+    }
+    resetGameLocal(nextMode);
   };
 
-  const handleUndo = () => {
-    const stepsBack = mode === 'vs-bot' && state.turn === 'w' && history.length >= 3 ? 2 : 1;
-    if (history.length <= stepsBack) return;
+  useEffect(() => {
+    resetOnlineRef.current = () => resetGameLocal();
+  }, [resetGameLocal]);
+
+  const handleUndoLocal = useCallback(() => {
+    const stepsBack = !room.isOnline && mode === 'vs-bot' && state.turn === 'w' && historyRef.current.length >= 3 ? 2 : 1;
+    if (historyRef.current.length <= stepsBack) return;
     setHistory((prev) => prev.slice(0, prev.length - stepsBack));
     setSelected(null);
     setPendingPromo(null);
+  }, [mode, room.isOnline, state.turn]);
+
+  const handleUndo = () => {
+    if (room.isOnline && !room.isHost) {
+      room.sendAction({ type: 'UNDO' });
+      return;
+    }
+    handleUndoLocal();
   };
 
-  const flipped = mode === 'pass-play' && autoFlip && state.turn === 'b';
+  useEffect(() => {
+    undoOnlineRef.current = () => handleUndoLocal();
+  }, [handleUndoLocal]);
+
+  const myColor: Color = room.isOnline ? (room.mySeat === 0 ? 'w' : 'b') : state.turn;
+  const flipped = room.isOnline ? room.mySeat === 1 : mode === 'pass-play' && autoFlip && state.turn === 'b';
   const rows = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
   const cols = flipped ? [7, 6, 5, 4, 3, 2, 1, 0] : [0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -400,7 +513,11 @@ export const OfflineChessGame: React.FC = () => {
 
   const handleSquareClick = (r: number, c: number) => {
     if (gameResult || pendingPromo) return;
-    if (mode === 'vs-bot' && state.turn === 'b') return;
+    if (room.isOnline) {
+      if (state.turn !== myColor) return;
+    } else if (mode === 'vs-bot' && state.turn === 'b') {
+      return;
+    }
 
     const matchingMoves = selectedMoves.filter((m) => m.tr === r && m.tc === c);
     if (matchingMoves.length > 0) {
@@ -413,18 +530,40 @@ export const OfflineChessGame: React.FC = () => {
     }
 
     const p = state.board[r][c];
-    if (p && p.color === state.turn) {
+    if (p && p.color === state.turn && (!room.isOnline || p.color === myColor)) {
       setSelected([r, c]);
     } else {
       setSelected(null);
     }
   };
 
+  const opponentOnline = room.players.find((p) => p.seat !== room.mySeat);
+
   return (
-    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[#050a10] text-slate-100">
-      <div className="max-w-5xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="h-full overflow-y-auto p-3 sm:p-5 bg-[radial-gradient(ellipse_at_top,#0f2338_0%,#050a10_68%)] text-slate-100">
+      <div className="max-w-5xl mx-auto space-y-3">
+        <OnlineRoomBar
+          title="Chess Online Arena (2P)"
+          maxPlayers={2}
+          status={room.status}
+          roomCode={room.roomCode}
+          isHost={room.isHost}
+          mySeat={room.mySeat}
+          players={room.players}
+          error={room.error}
+          transport={room.transport}
+          seatLabels={['White', 'Black']}
+          onCreateRoom={() => {
+            resetGameLocal('pass-play');
+            room.createRoom();
+          }}
+          onJoinRoom={room.joinRoom}
+          onLeaveRoom={room.leaveRoom}
+          onClearError={room.clearError}
+        />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 flex flex-col items-center">
-          <div className="relative w-full max-w-[520px] aspect-square rounded-xl overflow-hidden border-2 border-slate-700 shadow-2xl grid grid-cols-8 grid-rows-8 select-none">
+          <div className="relative w-full max-w-[520px] aspect-square rounded-xl overflow-hidden border-2 border-emerald-500/40 shadow-[0_0_40px_rgba(16,185,129,0.14)] grid grid-cols-8 grid-rows-8 select-none">
             {rows.map((r) =>
               cols.map((c) => {
                 const isLight = (r + c) % 2 === 0;
@@ -506,9 +645,12 @@ export const OfflineChessGame: React.FC = () => {
         </div>
 
         <div className="lg:col-span-5 space-y-4">
-          <div className="rounded-xl bg-[#0b131e] border border-slate-800 p-4 space-y-3">
+          <div className="rounded-xl bg-[#0b131e]/95 border border-slate-800 p-4 space-y-3 shadow-xl">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="font-display text-lg font-bold text-white">Chess Pro (Offline)</h3>
+              <h3 className="font-display text-lg font-bold text-white flex items-center gap-2">
+                <span>Chess Pro</span>
+                {room.isOnline && <Globe className="w-4 h-4 text-emerald-400" />}
+              </h3>
               <div className="flex items-center gap-1.5">
                 <button
                   type="button"
@@ -530,64 +672,77 @@ export const OfflineChessGame: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => resetGame('vs-bot')}
-                className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
-                  mode === 'vs-bot'
-                    ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
-                }`}
-              >
-                <Bot className="w-3.5 h-3.5" />
-                <span>vs Bot AI</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => resetGame('pass-play')}
-                className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
-                  mode === 'pass-play'
-                    ? 'bg-emerald-500 border-emerald-400 text-slate-950'
-                    : 'bg-slate-900 border-slate-700 text-slate-300'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>2P Pass &amp; Play</span>
-              </button>
-            </div>
-
-            {mode === 'vs-bot' ? (
-              <div className="flex items-center justify-between text-xs bg-slate-950 border border-slate-800 rounded-lg p-2">
-                <span className="text-slate-400 font-semibold">Bot Strength:</span>
-                <div className="flex gap-1.5">
-                  {(['casual', 'pro'] as const).map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      onClick={() => setBotDiff(d)}
-                      className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase ${
-                        botDiff === d ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      {d}
-                    </button>
-                  ))}
+            {!room.isOnline && (
+              <>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => resetGame('vs-bot')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
+                      mode === 'vs-bot'
+                        ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    <Bot className="w-3.5 h-3.5" />
+                    <span>vs Bot AI</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => resetGame('pass-play')}
+                    className={`py-2 px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1.5 border ${
+                      mode === 'pass-play'
+                        ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                        : 'bg-slate-900 border-slate-700 text-slate-300'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5" />
+                    <span>2P Pass &amp; Play</span>
+                  </button>
                 </div>
+
+                {mode === 'vs-bot' ? (
+                  <div className="flex items-center justify-between text-xs bg-slate-950 border border-slate-800 rounded-lg p-2">
+                    <span className="text-slate-400 font-semibold">Bot Strength:</span>
+                    <div className="flex gap-1.5">
+                      {(['casual', 'pro'] as const).map((d) => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setBotDiff(d)}
+                          className={`px-2.5 py-1 rounded text-[11px] font-bold uppercase ${
+                            botDiff === d ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {d}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setAutoFlip((v) => !v)}
+                    className={`w-full py-2 px-3 rounded-lg text-xs font-semibold border inline-flex items-center justify-center gap-1.5 ${
+                      autoFlip
+                        ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                        : 'bg-slate-950 border-slate-800 text-slate-300'
+                    }`}
+                  >
+                    <FlipVertical2 className="w-3.5 h-3.5" />
+                    <span>{autoFlip ? 'Auto-Flip Board Per Turn: ON' : 'Auto-Flip Board Per Turn: OFF'}</span>
+                  </button>
+                )}
+              </>
+            )}
+
+            {room.isOnline && (
+              <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/35 px-3 py-2 text-xs text-emerald-200 flex items-center justify-between gap-2">
+                <span>You play: <strong className="text-white">{myColor === 'w' ? 'White (Host)' : 'Black (Guest)'}</strong></span>
+                <span className="text-[11px] text-slate-300 truncate">
+                  {opponentOnline ? `vs ${opponentOnline.name}` : 'Waiting for opponent...'}
+                </span>
               </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setAutoFlip((v) => !v)}
-                className={`w-full py-2 px-3 rounded-lg text-xs font-semibold border inline-flex items-center justify-center gap-1.5 ${
-                  autoFlip
-                    ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
-                    : 'bg-slate-950 border-slate-800 text-slate-300'
-                }`}
-              >
-                <FlipVertical2 className="w-3.5 h-3.5" />
-                <span>{autoFlip ? 'Auto-Flip Board Per Turn: ON' : 'Auto-Flip Board Per Turn: OFF'}</span>
-              </button>
             )}
 
             <div className={`rounded-xl p-3 border text-xs font-bold flex items-center gap-2 ${
@@ -600,7 +755,9 @@ export const OfflineChessGame: React.FC = () => {
               {gameResult && <Trophy className="w-4 h-4 text-amber-400 shrink-0" />}
               <span>
                 {gameResult ??
-                  `${state.turn === 'w' ? 'White' : mode === 'vs-bot' ? 'Black (Bot thinking...)' : 'Black'} to move${checkNow ? ' — CHECK!' : ''}`}
+                  (room.isOnline
+                    ? `${state.turn === myColor ? 'Your turn' : "Opponent's turn"} (${state.turn === 'w' ? 'White' : 'Black'})${checkNow ? ' — CHECK!' : ''}`
+                    : `${state.turn === 'w' ? 'White' : mode === 'vs-bot' ? 'Black (Bot thinking...)' : 'Black'} to move${checkNow ? ' — CHECK!' : ''}`)}
               </span>
             </div>
 
@@ -617,6 +774,7 @@ export const OfflineChessGame: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
         </div>
       </div>
     </div>

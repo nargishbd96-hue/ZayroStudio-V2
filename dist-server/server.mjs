@@ -2,13 +2,13 @@
 import "dotenv/config";
 import express from "express";
 import http from "http";
-import path from "path";
-import fs from "fs";
+import path3 from "path";
+import fs3 from "fs";
 import crypto2 from "crypto";
-import zlib from "zlib";
 import vm from "vm";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
+import { GoogleGenAI } from "@google/genai";
 
 // server/codmManager.ts
 import crypto from "node:crypto";
@@ -929,6 +929,772 @@ var CodmRoomManager = class {
     this.broadcastRoom(room, "codm:room_snapshot", this.toSnapshot(room));
   }
 };
+
+// server/windowsPackage.ts
+import fs from "fs";
+import path from "path";
+import JSZip from "jszip";
+var ALREADY_COMPRESSED_EXT = /* @__PURE__ */ new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".mp4",
+  ".webm",
+  ".mp3",
+  ".zip",
+  ".woff",
+  ".woff2"
+]);
+var SKIP_DIST_FILES = /* @__PURE__ */ new Set(["sw.js"]);
+function isSafeOrigin(raw) {
+  try {
+    const parsed = new URL(raw);
+    if ((parsed.protocol === "https:" || parsed.protocol === "http:") && /^https?:\/\/[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(parsed.origin)) {
+      return parsed.origin;
+    }
+  } catch {
+  }
+  return "";
+}
+function collectFiles(rootDir, currentDir, out = []) {
+  const entries = fs.readdirSync(currentDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const abs = path.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectFiles(rootDir, abs, out);
+    } else if (entry.isFile()) {
+      const rel = path.relative(rootDir, abs).replace(/\\/g, "/");
+      if (SKIP_DIST_FILES.has(rel) || /^workbox-[^/]+\.js$/i.test(rel)) {
+        continue;
+      }
+      out.push(abs);
+    }
+  }
+  return out;
+}
+function buildPowerShellServerScript() {
+  return [
+    "param([int]$PreferredPort = 4173)",
+    '$ErrorActionPreference = "SilentlyContinue"',
+    "$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path",
+    '$appDir = Join-Path $scriptDir "app"',
+    "$appRootFull = [System.IO.Path]::GetFullPath($appDir)",
+    'if (-not (Test-Path (Join-Path $appRootFull "index.html"))) {',
+    "  Add-Type -AssemblyName PresentationFramework",
+    '  [System.Windows.MessageBox]::Show("The app folder is missing index.html. Please re-extract the entire ZIP file first.", "Zayro Studio") | Out-Null',
+    "  exit 1",
+    "}",
+    "",
+    "function Open-AppWindow([string]$Url) {",
+    "  $candidates = @(",
+    '    "$env:ProgramFiles\\Google\\Chrome\\Application\\chrome.exe",',
+    '    "${env:ProgramFiles(x86)}\\Google\\Chrome\\Application\\chrome.exe",',
+    '    "$env:LocalAppData\\Google\\Chrome\\Application\\chrome.exe",',
+    '    "${env:ProgramFiles(x86)}\\Microsoft\\Edge\\Application\\msedge.exe",',
+    '    "$env:ProgramFiles\\Microsoft\\Edge\\Application\\msedge.exe"',
+    "  )",
+    "  foreach ($exe in $candidates) {",
+    "    if ($exe -and (Test-Path $exe)) {",
+    '      Start-Process -FilePath $exe -ArgumentList "--app=$Url","--window-size=1280,760" | Out-Null',
+    "      return",
+    "    }",
+    "  }",
+    "  Start-Process $Url | Out-Null",
+    "}",
+    "",
+    "# Reuse already-running local server if present",
+    "try {",
+    '  $ping = Invoke-WebRequest -Uri "http://127.0.0.1:$PreferredPort/api/desktop-ping" -TimeoutSec 1 -UseBasicParsing',
+    "  if ($ping.StatusCode -eq 200) {",
+    '    Open-AppWindow "http://127.0.0.1:$PreferredPort/"',
+    "    exit 0",
+    "  }",
+    "} catch {}",
+    "",
+    "# Bind first available localhost port",
+    "$listener = $null",
+    "$port = $PreferredPort",
+    "for ($p = $PreferredPort; $p -lt ($PreferredPort + 30); $p++) {",
+    "  try {",
+    "    $l = New-Object System.Net.HttpListener",
+    '    $l.Prefixes.Add("http://127.0.0.1:$p/")',
+    "    $l.Start()",
+    "    $listener = $l",
+    "    $port = $p",
+    "    break",
+    "  } catch {}",
+    "}",
+    "if (-not $listener) {",
+    "  Add-Type -AssemblyName PresentationFramework",
+    '  [System.Windows.MessageBox]::Show("Could not start local offline server on ports 4173-4202.", "Zayro Studio") | Out-Null',
+    "  exit 1",
+    "}",
+    "",
+    "$mime = @{",
+    '  ".html" = "text/html; charset=utf-8"',
+    '  ".js" = "application/javascript; charset=utf-8"',
+    '  ".mjs" = "application/javascript; charset=utf-8"',
+    '  ".css" = "text/css; charset=utf-8"',
+    '  ".json" = "application/json; charset=utf-8"',
+    '  ".webmanifest" = "application/manifest+json; charset=utf-8"',
+    '  ".svg" = "image/svg+xml"',
+    '  ".png" = "image/png"',
+    '  ".jpg" = "image/jpeg"',
+    '  ".jpeg" = "image/jpeg"',
+    '  ".webp" = "image/webp"',
+    '  ".gif" = "image/gif"',
+    '  ".ico" = "image/x-icon"',
+    '  ".woff" = "font/woff"',
+    '  ".woff2" = "font/woff2"',
+    '  ".ttf" = "font/ttf"',
+    '  ".glb" = "model/gltf-binary"',
+    '  ".gltf" = "model/gltf+json"',
+    '  ".wasm" = "application/wasm"',
+    '  ".mp3" = "audio/mpeg"',
+    '  ".wav" = "audio/wav"',
+    '  ".mp4" = "video/mp4"',
+    '  ".webm" = "video/webm"',
+    '  ".txt" = "text/plain; charset=utf-8"',
+    "}",
+    "",
+    '$baseUrl = "http://127.0.0.1:$port/"',
+    "Open-AppWindow $baseUrl",
+    "",
+    "try {",
+    "  while ($listener.IsListening) {",
+    "    $ctx = $listener.GetContext()",
+    "    $req = $ctx.Request",
+    "    $res = $ctx.Response",
+    "    $path = [System.Uri]::UnescapeDataString($req.Url.AbsolutePath)",
+    "",
+    '    if ($path -eq "/api/desktop-ping") {',
+    '      $body = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":true,`"desktop`":true}")',
+    "      $res.StatusCode = 200",
+    '      $res.ContentType = "application/json"',
+    "      $res.ContentLength64 = $body.Length",
+    "      $res.OutputStream.Write($body, 0, $body.Length)",
+    "      $res.OutputStream.Close()",
+    "      continue",
+    "    }",
+    "",
+    '    if ($path -eq "/api/desktop-stop") {',
+    '      $body = [System.Text.Encoding]::UTF8.GetBytes("{`"ok`":true}")',
+    "      $res.StatusCode = 200",
+    '      $res.ContentType = "application/json"',
+    "      $res.ContentLength64 = $body.Length",
+    "      $res.OutputStream.Write($body, 0, $body.Length)",
+    "      $res.OutputStream.Close()",
+    "      break",
+    "    }",
+    "",
+    '    $rel = $path.TrimStart("/").Replace("/", "\\")',
+    '    if ([string]::IsNullOrWhiteSpace($rel)) { $rel = "index.html" }',
+    "    $candidate = [System.IO.Path]::GetFullPath((Join-Path $appRootFull $rel))",
+    "",
+    '    $appRootPrefix = $appRootFull.TrimEnd("\\") + "\\"',
+    "    if (-not $candidate.Equals($appRootFull, [System.StringComparison]::OrdinalIgnoreCase) -and -not $candidate.StartsWith($appRootPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {",
+    "      $res.StatusCode = 403",
+    "      $res.OutputStream.Close()",
+    "      continue",
+    "    }",
+    "",
+    "    if (-not (Test-Path $candidate -PathType Leaf)) {",
+    '      if ($path.StartsWith("/api/") -or $path.StartsWith("/assets/")) {',
+    "        $res.StatusCode = 404",
+    "        $res.OutputStream.Close()",
+    "        continue",
+    "      }",
+    '      $candidate = Join-Path $appRootFull "index.html"',
+    "    }",
+    "",
+    "    $ext = [System.IO.Path]::GetExtension($candidate).ToLowerInvariant()",
+    '    $ct = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { "application/octet-stream" }',
+    "    $bytes = [System.IO.File]::ReadAllBytes($candidate)",
+    "    $res.StatusCode = 200",
+    "    $res.ContentType = $ct",
+    '    $res.AddHeader("Cache-Control", "no-store")',
+    "    $res.ContentLength64 = $bytes.Length",
+    '    if ($req.HttpMethod -ne "HEAD") {',
+    "      $res.OutputStream.Write($bytes, 0, $bytes.Length)",
+    "    }",
+    "    $res.OutputStream.Close()",
+    "  }",
+    "} finally {",
+    "  $listener.Stop()",
+    "  $listener.Close()",
+    "}",
+    ""
+  ].join("\r\n");
+}
+function buildHtmlLauncherNotice(onlineOrigin) {
+  const safeHref = onlineOrigin || "#";
+  const onlineBtn = onlineOrigin ? `<a class="btn green" href="${safeHref}" target="_blank" rel="noopener">Open Online Studio</a>` : "";
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Zayro Studio \u2014 Run Launch_Zayro_Studio.bat</title>
+<style>
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, Segoe UI, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #050a10; color: #f1f5f9; padding: 24px; }
+  .card { max-width: 560px; width: 100%; background: #0b131c; border: 1px solid rgba(16,185,129,0.4); border-radius: 18px; padding: 28px; box-shadow: 0 24px 64px rgba(0,0,0,0.7); }
+  h1 { margin: 0 0 10px; font-size: 22px; color: #fff; }
+  p { margin: 0 0 14px; font-size: 14px; color: #cbd5e1; line-height: 1.6; }
+  .step { background: #070d14; border: 1px solid rgba(0,229,255,0.35); border-radius: 12px; padding: 14px 16px; margin: 16px 0; font-size: 14px; color: #e2e8f0; }
+  code { background: #12202e; color: #00e5ff; padding: 2px 7px; border-radius: 6px; font-weight: 700; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .btn { display: inline-block; text-decoration: none; font-size: 13px; font-weight: 700; padding: 10px 16px; border-radius: 10px; background: #00e5ff; color: #06131a; }
+  .btn.green { background: #10b981; color: #052e16; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Full Zayro Studio App Is Inside This Folder!</h1>
+    <p>Do <strong>not</strong> open <code>Zayro_Studio.html</code> directly \u2014 Chrome blocks 3D engines &amp; ES modules on <code>file://</code> URLs.</p>
+    <div class="step">
+      To launch the <strong>exact same full Zayro Studio app</strong> offline (all 4 hubs, BloxdCut 3D, 2D-to-3D GLB, Skin Converter, Auto Texture Gen, all 17 HD Games Hub games &amp; Tutorials):<br /><br />
+      Double-click <code>Launch_Zayro_Studio.bat</code>
+    </div>
+    <p style="font-size:12px;color:#94a3b8;">Tip: Make sure you <strong>Extract All</strong> from the ZIP first \u2014 do not run directly from inside the ZIP viewer.</p>
+    <div class="actions">
+      ${onlineBtn}
+    </div>
+  </div>
+</body>
+</html>`;
+}
+function buildElectronMainJs(onlineOrigin) {
+  return [
+    "const { app, BrowserWindow, shell } = require('electron');",
+    "const http = require('http');",
+    "const path = require('path');",
+    "const fs = require('fs');",
+    "",
+    `const ONLINE_URL = ${JSON.stringify(onlineOrigin)};`,
+    "let localServer = null;",
+    "",
+    "const MIME = {",
+    '  ".html": "text/html; charset=utf-8",',
+    '  ".js": "application/javascript; charset=utf-8",',
+    '  ".mjs": "application/javascript; charset=utf-8",',
+    '  ".css": "text/css; charset=utf-8",',
+    '  ".json": "application/json; charset=utf-8",',
+    '  ".webmanifest": "application/manifest+json; charset=utf-8",',
+    '  ".svg": "image/svg+xml",',
+    '  ".png": "image/png",',
+    '  ".jpg": "image/jpeg",',
+    '  ".jpeg": "image/jpeg",',
+    '  ".webp": "image/webp",',
+    '  ".gif": "image/gif",',
+    '  ".ico": "image/x-icon",',
+    '  ".woff": "font/woff",',
+    '  ".woff2": "font/woff2",',
+    '  ".ttf": "font/ttf",',
+    '  ".glb": "model/gltf-binary",',
+    '  ".gltf": "model/gltf+json",',
+    '  ".wasm": "application/wasm",',
+    '  ".mp3": "audio/mpeg",',
+    '  ".wav": "audio/wav",',
+    '  ".mp4": "video/mp4",',
+    '  ".webm": "video/webm",',
+    '  ".txt": "text/plain; charset=utf-8",',
+    "};",
+    "",
+    "function startLocalAppServer(appDir) {",
+    "  const rootFull = path.resolve(appDir);",
+    "  return new Promise((resolve) => {",
+    "    const srv = http.createServer((req, res) => {",
+    '      const rawPath = decodeURIComponent((req.url || "/").split("?")[0]);',
+    '      if (rawPath === "/api/desktop-ping") {',
+    '        res.writeHead(200, { "Content-Type": "application/json" });',
+    "        return res.end(JSON.stringify({ ok: true, desktop: true }));",
+    "      }",
+    '      const rel = rawPath.replace(/^\\/+/, "") || "index.html";',
+    "      let target = path.resolve(rootFull, rel);",
+    "      const rootPrefix = rootFull.endsWith(path.sep) ? rootFull : rootFull + path.sep;",
+    "      if (target !== rootFull && !target.startsWith(rootPrefix)) {",
+    "        res.writeHead(403);",
+    "        return res.end();",
+    "      }",
+    "      if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {",
+    '        if (rawPath.startsWith("/api/") || rawPath.startsWith("/assets/")) {',
+    "          res.writeHead(404);",
+    "          return res.end();",
+    "        }",
+    '        target = path.join(rootFull, "index.html");',
+    "      }",
+    "      const ext = path.extname(target).toLowerCase();",
+    "      res.writeHead(200, {",
+    '        "Content-Type": MIME[ext] || "application/octet-stream",',
+    '        "Cache-Control": "no-store",',
+    "      });",
+    "      fs.createReadStream(target).pipe(res);",
+    "    });",
+    '    srv.listen(0, "127.0.0.1", () => {',
+    "      localServer = srv;",
+    "      const addr = srv.address();",
+    "      resolve(`http://127.0.0.1:${addr.port}/`);",
+    "    });",
+    "  });",
+    "}",
+    "",
+    "async function createWindow() {",
+    '  const packagedApp = path.join(__dirname, "app");',
+    '  const siblingApp = path.resolve(__dirname, "..", "app");',
+    '  const appDir = fs.existsSync(path.join(packagedApp, "index.html")) ? packagedApp : siblingApp;',
+    "  const localUrl = await startLocalAppServer(appDir);",
+    "",
+    "  const win = new BrowserWindow({",
+    "    width: 1280,",
+    "    height: 760,",
+    '    backgroundColor: "#050a10",',
+    "    autoHideMenuBar: true,",
+    "    webPreferences: {",
+    "      contextIsolation: true,",
+    "      nodeIntegration: false,",
+    "    },",
+    "  });",
+    "",
+    "  win.loadURL(localUrl);",
+    "",
+    "  win.webContents.setWindowOpenHandler(({ url }) => {",
+    '    if (url.startsWith("http") && !url.startsWith("http://127.0.0.1")) {',
+    "      shell.openExternal(url);",
+    '      return { action: "deny" };',
+    "    }",
+    '    return { action: "allow" };',
+    "  });",
+    "}",
+    "",
+    "app.whenReady().then(createWindow);",
+    'app.on("window-all-closed", () => {',
+    "  if (localServer) { try { localServer.close(); } catch {} }",
+    '  if (process.platform !== "darwin") app.quit();',
+    "});",
+    "",
+    "module.exports = { ONLINE_URL };",
+    ""
+  ].join("\r\n");
+}
+async function buildFullWindowsAppZip(distDir, rawOrigin) {
+  if (!fs.existsSync(path.join(distDir, "index.html"))) {
+    throw new Error("Production build (dist/index.html) not found. Please build the app first.");
+  }
+  const onlineOrigin = isSafeOrigin(rawOrigin);
+  const zip = new JSZip();
+  const appFolder = zip.folder("app");
+  if (!appFolder) {
+    throw new Error("Failed to create app folder in ZIP archive.");
+  }
+  const distFiles = collectFiles(distDir, distDir);
+  for (const absPath of distFiles) {
+    const relPath = path.relative(distDir, absPath).replace(/\\/g, "/");
+    const ext = path.extname(absPath).toLowerCase();
+    let content = fs.readFileSync(absPath);
+    if (relPath === "index.html") {
+      const html = content.toString("utf8");
+      const configScript = `<script>window.__ZAYRO_DESKTOP_LOCAL__=true;window.__ZAYRO_ONLINE_ORIGIN__=${JSON.stringify(onlineOrigin)};</script>`;
+      const patched = html.includes("</head>") ? html.replace("</head>", `  ${configScript}
+  </head>`) : `${configScript}
+${html}`;
+      content = Buffer.from(patched, "utf8");
+    }
+    appFolder.file(relPath, content, {
+      compression: ALREADY_COMPRESSED_EXT.has(ext) ? "STORE" : "DEFLATE",
+      compressionOptions: ALREADY_COMPRESSED_EXT.has(ext) ? void 0 : { level: 6 }
+    });
+  }
+  zip.file("server.ps1", buildPowerShellServerScript(), { compression: "DEFLATE" });
+  zip.file(
+    "Launch_Zayro_Studio.bat",
+    [
+      "@echo off",
+      "title Zayro Studio",
+      'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "%~dp0server.ps1"',
+      ""
+    ].join("\r\n"),
+    { compression: "DEFLATE" }
+  );
+  zip.file(
+    "Stop_Local_Server.bat",
+    [
+      "@echo off",
+      'powershell.exe -NoProfile -Command "try { Invoke-WebRequest -Uri http://127.0.0.1:4173/api/desktop-stop -TimeoutSec 2 -UseBasicParsing | Out-Null; Write-Host Zayro Studio local server stopped. } catch { Write-Host No server running on port 4173. }"',
+      "timeout /t 2 >nul",
+      ""
+    ].join("\r\n"),
+    { compression: "DEFLATE" }
+  );
+  if (onlineOrigin) {
+    zip.file(
+      "Launch_Online_Mode.bat",
+      [
+        "@echo off",
+        `set "URL=${onlineOrigin}"`,
+        'if exist "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles%\\Google\\Chrome\\Application\\chrome.exe" --app="%URL%" --window-size=1280,760 & exit /b 0)',
+        'if exist "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%ProgramFiles(x86)%\\Google\\Chrome\\Application\\chrome.exe" --app="%URL%" --window-size=1280,760 & exit /b 0)',
+        'if exist "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" (start "" "%LocalAppData%\\Google\\Chrome\\Application\\chrome.exe" --app="%URL%" --window-size=1280,760 & exit /b 0)',
+        'if exist "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles(x86)%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%URL%" --window-size=1280,760 & exit /b 0)',
+        'if exist "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" (start "" "%ProgramFiles%\\Microsoft\\Edge\\Application\\msedge.exe" --app="%URL%" --window-size=1280,760 & exit /b 0)',
+        'start "" "%URL%"',
+        ""
+      ].join("\r\n"),
+      { compression: "DEFLATE" }
+    );
+  }
+  zip.file("Zayro_Studio.html", buildHtmlLauncherNotice(onlineOrigin), { compression: "DEFLATE" });
+  zip.file(
+    "README_HOW_TO_RUN.txt",
+    [
+      "================================================================",
+      "  ZAYRO STUDIO \u2014 FULL IDENTICAL WINDOWS DESKTOP APP PACKAGE",
+      "================================================================",
+      "",
+      "This package contains the EXACT FULL compiled Zayro Studio app",
+      'inside the "app" folder \u2014 identical UI, 3D studios, Blockbench',
+      "2D-to-3D GLB, Skin Converter, Auto Texture Gen, all 17 HD games,",
+      "Tutorials, and 16:9 PC / 9:16 mobile responsive layout.",
+      "",
+      "HOW TO RUN (100% OFFLINE \u2014 NO INSTALL / NO NODE.JS NEEDED):",
+      '  1) Right-click this ZIP file -> "Extract All..."',
+      "  2) Open the extracted folder.",
+      '  3) Double-click "Launch_Zayro_Studio.bat".',
+      "     It launches the exact full Zayro Studio app in a borderless",
+      "     desktop app window immediately, with zero internet required!",
+      "",
+      "SWITCHING TO ONLINE MODE:",
+      '  - Click "Online Mode" inside the app, OR double-click',
+      '    "Launch_Online_Mode.bat" when connected to the internet.',
+      "",
+      "OPTIONAL: COMPILE A SINGLE WINDOWS .EXE (REQUIRES NODE.JS):",
+      '  - Open "electron-desktop-exe" folder and double-click',
+      '    "BUILD_WINDOWS_EXE.bat". It bundles the full identical "app"',
+      "    folder right inside Zayro Studio.exe!",
+      ""
+    ].join("\r\n"),
+    { compression: "DEFLATE" }
+  );
+  const electronFolder = zip.folder("electron-desktop-exe");
+  if (electronFolder) {
+    electronFolder.file(
+      "package.json",
+      JSON.stringify(
+        {
+          name: "zayro-studio-desktop",
+          version: "2.0.0",
+          description: "Zayro Studio Full Desktop App (100% Identical Offline + Online)",
+          main: "main.js",
+          scripts: {
+            start: "electron .",
+            "build-exe": "electron-builder --win nsis portable"
+          },
+          build: {
+            appId: "com.zayrostudio.desktop",
+            productName: "Zayro Studio",
+            files: ["main.js", "package.json", "app/**/*"],
+            win: {
+              target: ["portable", "nsis"]
+            }
+          },
+          devDependencies: {
+            electron: "^34.0.0",
+            "electron-builder": "^25.1.8"
+          }
+        },
+        null,
+        2
+      ),
+      { compression: "DEFLATE" }
+    );
+    electronFolder.file("main.js", buildElectronMainJs(onlineOrigin), { compression: "DEFLATE" });
+    electronFolder.file(
+      "BUILD_WINDOWS_EXE.bat",
+      [
+        "@echo off",
+        "title Zayro Studio Full .EXE Builder",
+        "where node >nul 2>nul",
+        "if errorlevel 1 (",
+        "  echo [ERROR] Node.js is not installed. Download LTS from https://nodejs.org/",
+        "  echo TIP: You can run the full app right now with Launch_Zayro_Studio.bat (no Node.js needed)!",
+        "  pause",
+        "  exit /b 1",
+        ")",
+        "echo Copying full app bundle into Electron build...",
+        "if exist app rmdir /s /q app",
+        'xcopy /E /I /Y "..\\app" "app" >nul',
+        "echo Installing Electron and compiling Zayro Studio.exe ...",
+        "call npm install",
+        "call npm run build-exe",
+        "echo.",
+        'echo Done! Check the "dist" folder for your Zayro Studio .exe!',
+        "pause",
+        ""
+      ].join("\r\n"),
+      { compression: "DEFLATE" }
+    );
+  }
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+
+// server/vercelPackage.ts
+import fs2 from "fs";
+import path2 from "path";
+import JSZip2 from "jszip";
+var ALREADY_COMPRESSED_EXT2 = /* @__PURE__ */ new Set([
+  ".png",
+  ".jpg",
+  ".jpeg",
+  ".webp",
+  ".gif",
+  ".mp4",
+  ".webm",
+  ".mp3",
+  ".zip",
+  ".woff",
+  ".woff2"
+]);
+var DEFAULT_MANIFEST_JSON = JSON.stringify(
+  {
+    id: "/",
+    name: "Zayro Studio \u2014 3D Animator & Bloxd Hub",
+    short_name: "Zayro Studio",
+    description: "Offline-ready BloxdCut 3D Animator, 2D-to-3D GLB Converter, Skin Converter, Texture Maker, Games, and Online Community Hub.",
+    theme_color: "#080e12",
+    background_color: "#050a10",
+    display: "standalone",
+    start_url: "/",
+    scope: "/",
+    lang: "en",
+    icons: [
+      {
+        src: "/pwa-192x192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any"
+      },
+      {
+        src: "/pwa-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any"
+      },
+      {
+        src: "/pwa-maskable-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "maskable"
+      }
+    ]
+  },
+  null,
+  2
+);
+var VERCEL_SOURCE_CONFIG_JSON = JSON.stringify(
+  {
+    $schema: "https://openapi.vercel.sh/vercel.json",
+    framework: "vite",
+    installCommand: "npm install --legacy-peer-deps",
+    buildCommand: "npx vite build",
+    outputDirectory: "dist",
+    headers: [
+      {
+        source: "/manifest.json",
+        headers: [
+          { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=3600" }
+        ]
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }
+        ]
+      },
+      {
+        source: "/assets/(.*)",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" }
+        ]
+      }
+    ],
+    rewrites: [
+      {
+        source: "/((?!api/|assets/|src/assets/|manifest\\.json|sw\\.js|workbox-|icon\\.svg|apple-touch-icon\\.png|pwa-|favicon\\.ico).*)",
+        destination: "/index.html"
+      }
+    ]
+  },
+  null,
+  2
+);
+var VERCEL_STATIC_CONFIG_JSON = JSON.stringify(
+  {
+    $schema: "https://openapi.vercel.sh/vercel.json",
+    headers: [
+      {
+        source: "/manifest.json",
+        headers: [
+          { key: "Content-Type", value: "application/manifest+json; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=3600" }
+        ]
+      },
+      {
+        source: "/sw.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }
+        ]
+      },
+      {
+        source: "/assets/(.*)",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=31536000, immutable" }
+        ]
+      }
+    ],
+    rewrites: [
+      {
+        source: "/((?!api/|assets/|src/assets/|manifest\\.json|sw\\.js|workbox-|icon\\.svg|apple-touch-icon\\.png|pwa-|favicon\\.ico).*)",
+        destination: "/index.html"
+      }
+    ]
+  },
+  null,
+  2
+);
+var VERCEL_IGNORE_CONTENT = [
+  "node_modules",
+  "dist-server",
+  "dev-dist",
+  ".data",
+  "data",
+  ".git",
+  ".aistudio",
+  "public/assets/aistudio",
+  "Dockerfile",
+  ".dockerignore",
+  ".env",
+  ".env.local",
+  ".env.*.local",
+  "*.log",
+  ""
+].join("\n");
+var VERCEL_GUIDE_BANGLA = [
+  "================================================================",
+  "  Zayro Studio \u2014 Vercel \u09B9\u09CB\u09B8\u09CD\u099F\u09BF\u0982 \u0997\u09BE\u0987\u09A1",
+  "================================================================",
+  "",
+  "\u098F\u0987 \u09AA\u09CD\u09AF\u09BE\u0995\u09C7\u099C\u09C7 \u0986\u09AA\u09A8\u09BE\u09B0 \u09AC\u09B0\u09CD\u09A4\u09AE\u09BE\u09A8 UI \u09A1\u09BF\u099C\u09BE\u0987\u09A8, \u09B0\u0999, \u09B2\u09C7\u0986\u0989\u099F, \u09AB\u09A8\u09CD\u099F \u098F\u09AC\u0982 \u09B8\u09AC \u09AB\u09BF\u099A\u09BE\u09B0",
+  "\u09E7\u09E6\u09E6% \u0985\u09AA\u09B0\u09BF\u09AC\u09B0\u09CD\u09A4\u09BF\u09A4 \u09B0\u09C7\u0996\u09C7 Vercel-\u098F \u09A1\u09BF\u09AA\u09CD\u09B2\u09AF\u09BC \u0995\u09B0\u09BE\u09B0 \u099C\u09A8\u09CD\u09AF \u09AA\u09CD\u09B0\u09B8\u09CD\u09A4\u09C1\u09A4 \u0995\u09B0\u09BE \u09B9\u09AF\u09BC\u09C7\u099B\u09C7:",
+  "  - index.html",
+  "  - vercel.json",
+  "  - manifest.json",
+  "",
+  "\u0995\u09BF\u09AD\u09BE\u09AC\u09C7 Vercel-\u098F \u09A1\u09BF\u09AA\u09CD\u09B2\u09AF\u09BC \u0995\u09B0\u09AC\u09C7\u09A8:",
+  "  \u09E7) \u098F\u0987 ZIP \u09AB\u09BE\u0987\u09B2\u099F\u09BF Extract \u0995\u09B0\u09C1\u09A8\u0964",
+  "  \u09E8) \u09AB\u09CB\u09B2\u09CD\u09A1\u09BE\u09B0\u099F\u09BF GitHub \u09B0\u09BF\u09AA\u09CB\u099C\u09BF\u099F\u09B0\u09BF\u09A4\u09C7 \u0986\u09AA\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8, \u0985\u09A5\u09AC\u09BE Vercel CLI \u09A6\u09BF\u09AF\u09BC\u09C7",
+  "     \u099F\u09BE\u09B0\u09CD\u09AE\u09BF\u09A8\u09BE\u09B2\u09C7 \u099A\u09BE\u09B2\u09BE\u09A8: npx vercel --prod",
+  "  \u09E9) vercel.json \u09B8\u09CD\u09AC\u09AF\u09BC\u0982\u0995\u09CD\u09B0\u09BF\u09AF\u09BC\u09AD\u09BE\u09AC\u09C7 \u09B8\u09A0\u09BF\u0995 \u09AC\u09BF\u09B2\u09CD\u09A1 \u09B8\u09C7\u099F\u09BF\u0982\u09B8 \u0993 SPA \u09B0\u09BE\u0989\u099F\u09BF\u0982 \u09B8\u09C7\u099F \u0995\u09B0\u09C7 \u09A8\u09C7\u09AC\u09C7\u0964",
+  "",
+  "\u09A8\u09CB\u099F:",
+  "  - Vercel-\u098F \u09B8\u09CD\u099F\u09CD\u09AF\u09BE\u099F\u09BF\u0995 \u09AB\u09CD\u09B0\u09A8\u09CD\u099F\u098F\u09A8\u09CD\u09A1\u09C7\u09B0 \u09B8\u09AC \u0985\u09AB\u09B2\u09BE\u0987\u09A8 \u099F\u09C1\u09B2, \u09E9\u09A1\u09BF \u09B8\u09CD\u099F\u09C1\u09A1\u09BF\u0993, \u0995\u09A8\u09AD\u09BE\u09B0\u09CD\u099F\u09BE\u09B0,",
+  "    \u09E7\u09ED\u099F\u09BF \u0997\u09C7\u09AE \u0993 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2/\u09AA\u09BF\u09B8\u09BF \u09B2\u09C7\u0986\u0989\u099F \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF \u099A\u09B2\u09AC\u09C7\u0964",
+  "  - \u09B2\u09BE\u0987\u09AD \u099A\u09CD\u09AF\u09BE\u099F, \u09AD\u09AF\u09BC\u09C7\u09B8/\u09AD\u09BF\u09A1\u09BF\u0993 \u0995\u09B2 \u0993 \u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0-\u09B8\u09BE\u0987\u09A1 \u09B2\u0997\u0987\u09A8 \u09AB\u09BF\u099A\u09BE\u09B0\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF server.ts",
+  "    \u0986\u09B2\u09BE\u09A6\u09BE\u09AD\u09BE\u09AC\u09C7 Hugging Face Spaces / Railway / Fly.io-\u09A4\u09C7 \u09B9\u09CB\u09B8\u09CD\u099F \u0995\u09B0\u09A4\u09C7 \u09B9\u09AC\u09C7\u0964",
+  ""
+].join("\n");
+function collectDistFiles(rootDir, currentDir, out = []) {
+  const entries = fs2.readdirSync(currentDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const abs = path2.join(currentDir, entry.name);
+    if (entry.isDirectory()) {
+      collectDistFiles(rootDir, abs, out);
+    } else if (entry.isFile()) {
+      const rel = path2.relative(rootDir, abs).replace(/\\/g, "/");
+      if (rel.startsWith("assets/aistudio/")) continue;
+      out.push(abs);
+    }
+  }
+  return out;
+}
+function readOptionalFile(filePath) {
+  try {
+    if (fs2.existsSync(filePath) && fs2.statSync(filePath).isFile()) {
+      return fs2.readFileSync(filePath);
+    }
+  } catch {
+  }
+  return null;
+}
+async function buildVercelSourceZip(rootDir, files, resolveSafe) {
+  const zip = new JSZip2();
+  const includedPaths = /* @__PURE__ */ new Set();
+  for (const f of files) {
+    const safe = resolveSafe(f.path);
+    if (!safe) continue;
+    const normPath = f.path.replace(/\\/g, "/");
+    const ext = path2.extname(normPath).toLowerCase();
+    zip.file(normPath, fs2.readFileSync(safe), {
+      compression: ALREADY_COMPRESSED_EXT2.has(ext) ? "STORE" : "DEFLATE",
+      compressionOptions: ALREADY_COMPRESSED_EXT2.has(ext) ? void 0 : { level: 6 }
+    });
+    includedPaths.add(normPath);
+  }
+  const manifestData = readOptionalFile(path2.join(rootDir, "public", "manifest.json")) ?? Buffer.from(DEFAULT_MANIFEST_JSON, "utf8");
+  const vercelConfigData = readOptionalFile(path2.join(rootDir, "vercel.json")) ?? Buffer.from(VERCEL_SOURCE_CONFIG_JSON, "utf8");
+  if (!includedPaths.has("vercel.json")) {
+    zip.file("vercel.json", vercelConfigData, { compression: "DEFLATE" });
+  }
+  if (!includedPaths.has("public/manifest.json")) {
+    zip.file("public/manifest.json", manifestData, { compression: "DEFLATE" });
+  }
+  if (!includedPaths.has("manifest.json")) {
+    zip.file("manifest.json", manifestData, { compression: "DEFLATE" });
+  }
+  if (!includedPaths.has(".vercelignore")) {
+    zip.file(".vercelignore", VERCEL_IGNORE_CONTENT, { compression: "DEFLATE" });
+  }
+  zip.file("VERCEL_DEPLOY_GUIDE_BANGLA.txt", VERCEL_GUIDE_BANGLA, { compression: "DEFLATE" });
+  return zip.generateAsync({ type: "nodebuffer" });
+}
+async function buildVercelStaticZip(distDir, rootDir) {
+  if (!fs2.existsSync(path2.join(distDir, "index.html"))) {
+    throw new Error("Production build (dist/index.html) not found. Build the app first.");
+  }
+  const zip = new JSZip2();
+  const distFiles = collectDistFiles(distDir, distDir);
+  let hasManifest = false;
+  for (const absPath of distFiles) {
+    const relPath = path2.relative(distDir, absPath).replace(/\\/g, "/");
+    const ext = path2.extname(absPath).toLowerCase();
+    let content = fs2.readFileSync(absPath);
+    if (relPath === "manifest.json") {
+      hasManifest = true;
+    }
+    if (relPath === "index.html") {
+      let html = content.toString("utf8");
+      if (html.includes("/manifest.webmanifest")) {
+        html = html.replace(/\/manifest\.webmanifest/g, "/manifest.json");
+      } else if (!html.includes('rel="manifest"')) {
+        html = html.replace("</head>", '    <link rel="manifest" href="/manifest.json" />\n  </head>');
+      }
+      content = Buffer.from(html, "utf8");
+    }
+    zip.file(relPath, content, {
+      compression: ALREADY_COMPRESSED_EXT2.has(ext) ? "STORE" : "DEFLATE",
+      compressionOptions: ALREADY_COMPRESSED_EXT2.has(ext) ? void 0 : { level: 6 }
+    });
+  }
+  if (!hasManifest) {
+    const manifestData = readOptionalFile(path2.join(rootDir, "public", "manifest.json")) ?? Buffer.from(DEFAULT_MANIFEST_JSON, "utf8");
+    zip.file("manifest.json", manifestData, { compression: "DEFLATE" });
+  }
+  zip.file("vercel.json", VERCEL_STATIC_CONFIG_JSON, { compression: "DEFLATE" });
+  zip.file("VERCEL_DEPLOY_GUIDE_BANGLA.txt", VERCEL_GUIDE_BANGLA, { compression: "DEFLATE" });
+  return zip.generateAsync({ type: "nodebuffer" });
+}
 
 // src/lib/animatorScriptParser.ts
 var MAX_ANIMATION_DURATION_SEC = 3600;
@@ -1851,24 +2617,24 @@ function createBuiltinBlackoutPart2SavedAnimation() {
 
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
-var __dirname = path.dirname(__filename);
-var ROOT_DIR = path.basename(__dirname) === "dist-server" ? path.resolve(__dirname, "..") : __dirname;
-var DATA_DIR = process.env.ZAYRO_DATA_DIR?.trim() ? path.resolve(process.env.ZAYRO_DATA_DIR.trim()) : path.resolve(ROOT_DIR, ".data");
-var UPLOADS_DIR = path.resolve(DATA_DIR, "uploads");
-var STORE_FILE = path.resolve(DATA_DIR, "studio-store.json");
-var SECRET_FILE = path.resolve(DATA_DIR, "session-secret.key");
-fs.mkdirSync(DATA_DIR, { recursive: true });
-fs.mkdirSync(UPLOADS_DIR, { recursive: true });
+var __dirname = path3.dirname(__filename);
+var ROOT_DIR = path3.basename(__dirname) === "dist-server" ? path3.resolve(__dirname, "..") : __dirname;
+var DATA_DIR = process.env.ZAYRO_DATA_DIR?.trim() ? path3.resolve(process.env.ZAYRO_DATA_DIR.trim()) : path3.resolve(ROOT_DIR, ".data");
+var UPLOADS_DIR = path3.resolve(DATA_DIR, "uploads");
+var STORE_FILE = path3.resolve(DATA_DIR, "studio-store.json");
+var SECRET_FILE = path3.resolve(DATA_DIR, "session-secret.key");
+fs3.mkdirSync(DATA_DIR, { recursive: true });
+fs3.mkdirSync(UPLOADS_DIR, { recursive: true });
 function loadOrCreateSessionSecret() {
   const envSecret = process.env.SESSION_SECRET?.trim();
   if (envSecret) return envSecret;
   try {
-    if (fs.existsSync(SECRET_FILE)) {
-      const saved = fs.readFileSync(SECRET_FILE, "utf8").trim();
+    if (fs3.existsSync(SECRET_FILE)) {
+      const saved = fs3.readFileSync(SECRET_FILE, "utf8").trim();
       if (saved.length >= 32) return saved;
     }
     const generated = crypto2.randomBytes(32).toString("hex");
-    fs.writeFileSync(SECRET_FILE, generated, "utf8");
+    fs3.writeFileSync(SECRET_FILE, generated, "utf8");
     return generated;
   } catch {
     return crypto2.randomBytes(32).toString("hex");
@@ -2201,8 +2967,8 @@ var store = createInitialStore();
 var persistTimer = null;
 function loadStoreFromDisk() {
   try {
-    if (!fs.existsSync(STORE_FILE)) return;
-    const raw = fs.readFileSync(STORE_FILE, "utf8");
+    if (!fs3.existsSync(STORE_FILE)) return;
+    const raw = fs3.readFileSync(STORE_FILE, "utf8");
     const parsed = JSON.parse(raw);
     const base = createInitialStore();
     store = {
@@ -2351,8 +3117,8 @@ async function flushPersistAsync() {
   try {
     const payload = JSON.stringify(store);
     const tmpFile = `${STORE_FILE}.tmp`;
-    await fs.promises.writeFile(tmpFile, payload, "utf8");
-    await fs.promises.rename(tmpFile, STORE_FILE);
+    await fs3.promises.writeFile(tmpFile, payload, "utf8");
+    await fs3.promises.rename(tmpFile, STORE_FILE);
     if (REDIS_URL && REDIS_TOKEN) {
       try {
         const res = await fetch(`${REDIS_URL}/set/${encodeURIComponent(REDIS_KEY)}`, {
@@ -2511,7 +3277,7 @@ function canUserAccessChatGroup(group, user) {
   return group.memberIds.includes(user.id) || group.createdBy === user.id || user.isOwner;
 }
 function sanitizeFileName(rawName) {
-  const base = path.basename(rawName || "pack.zip").replace(/[^a-zA-Z0-9._-]/g, "_");
+  const base = path3.basename(rawName || "pack.zip").replace(/[^a-zA-Z0-9._-]/g, "_");
   return base.slice(0, 100) || "pack.zip";
 }
 function defaultPackThumbnail(type) {
@@ -2530,73 +3296,11 @@ var CRC_TABLE = (() => {
   }
   return table;
 })();
-function crc32(buf) {
-  let c = 4294967295;
-  for (let i = 0; i < buf.length; i++) {
-    c = CRC_TABLE[(c ^ buf[i]) & 255] ^ c >>> 8;
-  }
-  return (c ^ 4294967295) >>> 0;
-}
-function buildZipBuffer(entries) {
-  const localParts = [];
-  const centralParts = [];
-  let offset = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    const nameBuf = Buffer.from(entry.name, "utf8");
-    const crc = crc32(entry.data);
-    const compressed = zlib.deflateRawSync(entry.data);
-    const rawLength = entry.data.length;
-    entry.data = Buffer.alloc(0);
-    const localHeader = Buffer.alloc(30);
-    localHeader.writeUInt32LE(67324752, 0);
-    localHeader.writeUInt16LE(20, 4);
-    localHeader.writeUInt16LE(2048, 6);
-    localHeader.writeUInt16LE(8, 8);
-    localHeader.writeUInt16LE(0, 10);
-    localHeader.writeUInt16LE(0, 12);
-    localHeader.writeUInt32LE(crc, 14);
-    localHeader.writeUInt32LE(compressed.length, 18);
-    localHeader.writeUInt32LE(rawLength, 22);
-    localHeader.writeUInt16LE(nameBuf.length, 26);
-    localHeader.writeUInt16LE(0, 28);
-    localParts.push(localHeader, nameBuf, compressed);
-    const centralHeader = Buffer.alloc(46);
-    centralHeader.writeUInt32LE(33639248, 0);
-    centralHeader.writeUInt16LE(20, 4);
-    centralHeader.writeUInt16LE(20, 6);
-    centralHeader.writeUInt16LE(2048, 8);
-    centralHeader.writeUInt16LE(8, 10);
-    centralHeader.writeUInt16LE(0, 12);
-    centralHeader.writeUInt16LE(0, 14);
-    centralHeader.writeUInt32LE(crc, 16);
-    centralHeader.writeUInt32LE(compressed.length, 20);
-    centralHeader.writeUInt32LE(rawLength, 24);
-    centralHeader.writeUInt16LE(nameBuf.length, 28);
-    centralHeader.writeUInt16LE(0, 30);
-    centralHeader.writeUInt16LE(0, 32);
-    centralHeader.writeUInt16LE(0, 34);
-    centralHeader.writeUInt16LE(0, 36);
-    centralHeader.writeUInt32LE(0, 38);
-    centralHeader.writeUInt32LE(offset, 42);
-    centralParts.push(centralHeader, nameBuf);
-    offset += localHeader.length + nameBuf.length + compressed.length;
-  }
-  const centralSize = centralParts.reduce((s, b) => s + b.length, 0);
-  const eocd = Buffer.alloc(22);
-  eocd.writeUInt32LE(101010256, 0);
-  eocd.writeUInt16LE(0, 4);
-  eocd.writeUInt16LE(0, 6);
-  eocd.writeUInt16LE(entries.length, 8);
-  eocd.writeUInt16LE(entries.length, 10);
-  eocd.writeUInt32LE(centralSize, 12);
-  eocd.writeUInt32LE(offset, 16);
-  eocd.writeUInt16LE(0, 20);
-  return Buffer.concat([...localParts, ...centralParts, eocd]);
-}
 var EXCLUDED_SOURCE_DIRS = /* @__PURE__ */ new Set([
   "node_modules",
   "dist",
+  "dist-server",
+  "dev-dist",
   ".data",
   ".git",
   "coverage",
@@ -2604,17 +3308,17 @@ var EXCLUDED_SOURCE_DIRS = /* @__PURE__ */ new Set([
 ]);
 function collectProjectSourceFiles(dir, relBase = "") {
   const results = [];
-  const items = fs.readdirSync(dir, { withFileTypes: true });
+  const items = fs3.readdirSync(dir, { withFileTypes: true });
   for (const item of items) {
     if (EXCLUDED_SOURCE_DIRS.has(item.name)) continue;
     const rel = relBase ? `${relBase}/${item.name}` : item.name;
     if (rel.startsWith("public/assets/aistudio")) continue;
     if (item.name.startsWith(".env") && item.name !== ".env.example") continue;
-    const full = path.join(dir, item.name);
+    const full = path3.join(dir, item.name);
     if (item.isDirectory()) {
       results.push(...collectProjectSourceFiles(full, rel));
     } else if (item.isFile()) {
-      const stat = fs.statSync(full);
+      const stat = fs3.statSync(full);
       results.push({ path: rel, size: stat.size });
     }
   }
@@ -2623,15 +3327,15 @@ function collectProjectSourceFiles(dir, relBase = "") {
 function resolveSafeSourcePath(relPath) {
   if (!relPath || typeof relPath !== "string") return null;
   if (relPath.includes("\0")) return null;
-  const resolved = path.resolve(ROOT_DIR, relPath);
-  if (!resolved.startsWith(ROOT_DIR + path.sep)) return null;
-  const rel = path.relative(ROOT_DIR, resolved).replace(/\\/g, "/");
+  const resolved = path3.resolve(ROOT_DIR, relPath);
+  if (!resolved.startsWith(ROOT_DIR + path3.sep)) return null;
+  const rel = path3.relative(ROOT_DIR, resolved).replace(/\\/g, "/");
   if (!rel || rel.startsWith("..") || rel.startsWith("public/assets/aistudio")) return null;
   const segments = rel.split("/");
   if (segments.some((seg) => EXCLUDED_SOURCE_DIRS.has(seg))) return null;
-  const baseName = path.basename(resolved);
+  const baseName = path3.basename(resolved);
   if (baseName.startsWith(".env") && baseName !== ".env.example") return null;
-  if (!fs.existsSync(resolved) || !fs.statSync(resolved).isFile()) return null;
+  if (!fs3.existsSync(resolved) || !fs3.statSync(resolved).isFile()) return null;
   return resolved;
 }
 function extractAuth(req) {
@@ -2790,19 +3494,19 @@ async function startServer() {
     }
     const safeName = sanitizeFileName(decodedName);
     const uploadToken = crypto2.randomUUID();
-    const targetPath = path.resolve(UPLOADS_DIR, `${uploadToken}-${safeName}`);
-    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    const targetPath = path3.resolve(UPLOADS_DIR, `${uploadToken}-${safeName}`);
+    if (!targetPath.startsWith(UPLOADS_DIR + path3.sep)) {
       res.status(400).json({ error: "Invalid upload file path." });
       return;
     }
-    const writeStream = fs.createWriteStream(targetPath);
+    const writeStream = fs3.createWriteStream(targetPath);
     let totalBytes = 0;
     let aborted = false;
     const cleanupFailure = (status, message) => {
       if (aborted) return;
       aborted = true;
       writeStream.destroy();
-      fs.rm(targetPath, { force: true }, () => {
+      fs3.rm(targetPath, { force: true }, () => {
       });
       if (!res.headersSent) {
         res.status(status).json({ error: message });
@@ -2825,7 +3529,7 @@ async function startServer() {
       if (aborted) return;
       writeStream.end(() => {
         if (totalBytes === 0) {
-          fs.rm(targetPath, { force: true }, () => {
+          fs3.rm(targetPath, { force: true }, () => {
           });
           res.status(400).json({ error: "Uploaded file is empty." });
           return;
@@ -2862,19 +3566,19 @@ async function startServer() {
     const ext = lower.endsWith(".mp4") ? ".mp4" : lower.endsWith(".mov") ? ".mov" : lower.endsWith(".mkv") ? ".mkv" : ".webm";
     const uploadToken = crypto2.randomUUID();
     const diskFileName = `clip-${uploadToken}${ext}`;
-    const targetPath = path.resolve(UPLOADS_DIR, diskFileName);
-    if (!targetPath.startsWith(UPLOADS_DIR + path.sep)) {
+    const targetPath = path3.resolve(UPLOADS_DIR, diskFileName);
+    if (!targetPath.startsWith(UPLOADS_DIR + path3.sep)) {
       res.status(400).json({ error: "Invalid clip file path." });
       return;
     }
-    const writeStream = fs.createWriteStream(targetPath);
+    const writeStream = fs3.createWriteStream(targetPath);
     let totalBytes = 0;
     let aborted = false;
     const cleanupFailure = (status, message) => {
       if (aborted) return;
       aborted = true;
       writeStream.destroy();
-      fs.rm(targetPath, { force: true }, () => {
+      fs3.rm(targetPath, { force: true }, () => {
       });
       if (!res.headersSent) {
         res.status(status).json({ error: message });
@@ -2897,7 +3601,7 @@ async function startServer() {
       if (aborted) return;
       writeStream.end(() => {
         if (totalBytes === 0) {
-          fs.rm(targetPath, { force: true }, () => {
+          fs3.rm(targetPath, { force: true }, () => {
           });
           res.status(400).json({ error: "Recorded clip is empty." });
           return;
@@ -2917,11 +3621,11 @@ async function startServer() {
     writeStream.on("error", () => cleanupFailure(500, "Could not save gameplay clip."));
   });
   app.use(express.json({ limit: "4mb" }));
-  const devSrcAssetsDir = path.resolve(ROOT_DIR, "src/assets");
-  const distSrcAssetsDir = path.resolve(ROOT_DIR, "dist/src/assets");
-  if (fs.existsSync(devSrcAssetsDir)) {
+  const devSrcAssetsDir = path3.resolve(ROOT_DIR, "src/assets");
+  const distSrcAssetsDir = path3.resolve(ROOT_DIR, "dist/src/assets");
+  if (fs3.existsSync(devSrcAssetsDir)) {
     app.use("/src/assets", express.static(devSrcAssetsDir));
-  } else if (fs.existsSync(distSrcAssetsDir)) {
+  } else if (fs3.existsSync(distSrcAssetsDir)) {
     app.use("/src/assets", express.static(distSrcAssetsDir));
   }
   app.get("/api/health", (_req, res) => {
@@ -2932,13 +3636,35 @@ async function startServer() {
       uptimeSec: Math.round(process.uptime())
     });
   });
+  app.get("/api/download-windows-app", async (req, res) => {
+    try {
+      const distDir2 = path3.resolve(ROOT_DIR, "dist");
+      const queryOrigin = typeof req.query.origin === "string" ? req.query.origin : "";
+      const proto = req.get("x-forwarded-proto") || req.protocol || "https";
+      const host = req.get("host") || "";
+      const fallbackOrigin = host ? `${proto}://${host}` : "";
+      const targetOrigin = queryOrigin || fallbackOrigin;
+      const zipBuf = await buildFullWindowsAppZip(distDir2, targetOrigin);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader(
+        "Content-Disposition",
+        'attachment; filename="ZayroStudio_Windows_App_Package.zip"'
+      );
+      res.setHeader("Content-Length", String(zipBuf.length));
+      res.setHeader("Cache-Control", "no-store");
+      res.end(zipBuf);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to build Windows package.";
+      res.status(503).json({ error: msg });
+    }
+  });
   let cachedBloxdCosmetics = null;
   function getBloxdCosmeticsTable() {
     if (cachedBloxdCosmetics) return cachedBloxdCosmetics;
     try {
-      const filePath = path.resolve(ROOT_DIR, "data", "bloxd-cosmetics.json");
-      if (fs.existsSync(filePath)) {
-        cachedBloxdCosmetics = JSON.parse(fs.readFileSync(filePath, "utf8"));
+      const filePath = path3.resolve(ROOT_DIR, "data", "bloxd-cosmetics.json");
+      if (fs3.existsSync(filePath)) {
+        cachedBloxdCosmetics = JSON.parse(fs3.readFileSync(filePath, "utf8"));
       }
     } catch (err) {
       console.error("Failed to read bloxd-cosmetics.json:", err);
@@ -3997,12 +4723,12 @@ async function startServer() {
     let videoFileName;
     if (videoUploadToken) {
       const tokenRecord = uploadTokens.get(videoUploadToken);
-      if (!tokenRecord || tokenRecord.uploaderId !== user.id || !fs.existsSync(tokenRecord.storedPath)) {
+      if (!tokenRecord || tokenRecord.uploaderId !== user.id || !fs3.existsSync(tokenRecord.storedPath)) {
         res.status(400).json({ error: "Uploaded video clip expired or was not found." });
         return;
       }
       uploadTokens.delete(videoUploadToken);
-      videoUrl = `/api/posts/video/${path.basename(tokenRecord.storedPath)}`;
+      videoUrl = `/api/posts/video/${path3.basename(tokenRecord.storedPath)}`;
       videoFileName = tokenRecord.fileName;
     }
     const now = (/* @__PURE__ */ new Date()).toISOString();
@@ -4027,7 +4753,7 @@ async function startServer() {
     res.status(201).json({ post, lastPostAt: now });
   });
   app.get("/api/posts/video/:clipName", (req, res) => {
-    const clipName = path.basename(String(req.params.clipName || ""));
+    const clipName = path3.basename(String(req.params.clipName || ""));
     if (!/^clip-[a-zA-Z0-9-]+\.(webm|mp4|mov|mkv)$/.test(clipName)) {
       res.status(404).end();
       return;
@@ -4037,14 +4763,14 @@ async function startServer() {
       res.status(404).end();
       return;
     }
-    const filePath = path.resolve(UPLOADS_DIR, clipName);
-    if (!filePath.startsWith(UPLOADS_DIR + path.sep) || !fs.existsSync(filePath)) {
+    const filePath = path3.resolve(UPLOADS_DIR, clipName);
+    if (!filePath.startsWith(UPLOADS_DIR + path3.sep) || !fs3.existsSync(filePath)) {
       res.status(404).end();
       return;
     }
-    const stat = fs.statSync(filePath);
+    const stat = fs3.statSync(filePath);
     const total = stat.size;
-    const ext = path.extname(clipName).toLowerCase();
+    const ext = path3.extname(clipName).toLowerCase();
     const mimeType = ext === ".mp4" ? "video/mp4" : ext === ".mov" ? "video/quicktime" : ext === ".mkv" ? "video/x-matroska" : "video/webm";
     const range = req.headers.range;
     if (range) {
@@ -4061,7 +4787,7 @@ async function startServer() {
         "Content-Length": end - start + 1,
         "Content-Type": mimeType
       });
-      fs.createReadStream(filePath, { start, end }).pipe(res);
+      fs3.createReadStream(filePath, { start, end }).pipe(res);
       return;
     }
     res.writeHead(200, {
@@ -4069,7 +4795,7 @@ async function startServer() {
       "Accept-Ranges": "bytes",
       "Content-Type": mimeType
     });
-    fs.createReadStream(filePath).pipe(res);
+    fs3.createReadStream(filePath).pipe(res);
   });
   app.post("/api/posts/:id/like", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -4102,11 +4828,11 @@ async function startServer() {
     }
     store.posts.splice(idx, 1);
     if (post.videoUrl && post.videoUrl.startsWith("/api/posts/video/")) {
-      const clipName = path.basename(post.videoUrl);
-      const filePath = path.resolve(UPLOADS_DIR, clipName);
-      if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
+      const clipName = path3.basename(post.videoUrl);
+      const filePath = path3.resolve(UPLOADS_DIR, clipName);
+      if (filePath.startsWith(UPLOADS_DIR + path3.sep) && fs3.existsSync(filePath)) {
         try {
-          fs.unlinkSync(filePath);
+          fs3.unlinkSync(filePath);
         } catch {
         }
       }
@@ -4555,7 +5281,7 @@ async function startServer() {
       hasFile: Boolean(attachedFile),
       fileName: attachedFile?.fileName,
       fileSize: attachedFile?.fileSize,
-      storedFileToken: attachedFile ? path.basename(attachedFile.storedPath) : void 0,
+      storedFileToken: attachedFile ? path3.basename(attachedFile.storedPath) : void 0,
       codeSnippet: codeSnippet || void 0,
       downloads: 0,
       status: autoApprove ? "approved" : "pending",
@@ -4606,8 +5332,8 @@ async function startServer() {
       return;
     }
     if (pack.hasFile && pack.storedFileToken) {
-      const filePath = path.resolve(UPLOADS_DIR, path.basename(pack.storedFileToken));
-      if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
+      const filePath = path3.resolve(UPLOADS_DIR, path3.basename(pack.storedFileToken));
+      if (filePath.startsWith(UPLOADS_DIR + path3.sep) && fs3.existsSync(filePath)) {
         res.download(filePath, pack.fileName || "pack.zip");
         return;
       }
@@ -4653,9 +5379,9 @@ async function startServer() {
     const [removed] = store.packs.splice(idx, 1);
     if (removed.hasFile && removed.storedFileToken) {
       try {
-        const filePath = path.resolve(UPLOADS_DIR, path.basename(removed.storedFileToken));
-        if (filePath.startsWith(UPLOADS_DIR + path.sep) && fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
+        const filePath = path3.resolve(UPLOADS_DIR, path3.basename(removed.storedFileToken));
+        if (filePath.startsWith(UPLOADS_DIR + path3.sep) && fs3.existsSync(filePath)) {
+          fs3.unlinkSync(filePath);
         }
       } catch {
       }
@@ -6325,31 +7051,59 @@ async function startServer() {
       res.status(404).json({ error: "File not found or restricted." });
       return;
     }
-    const stat = fs.statSync(safeResolved);
+    const stat = fs3.statSync(safeResolved);
     if (stat.size > 512 * 1024) {
       res.json({ content: "[Binary or large asset file \u2014 download full ZIP to view]" });
       return;
     }
-    const content = fs.readFileSync(safeResolved, "utf8");
+    const content = fs3.readFileSync(safeResolved, "utf8");
     res.json({ content });
   });
-  app.get("/api/admin/source-code", requireAuth, (req, res) => {
+  app.get("/api/admin/source-code", requireAuth, async (req, res) => {
     if (!req.authUser?.isOwner) {
       res.status(403).json({ error: "Owner access required." });
       return;
     }
-    const files = collectProjectSourceFiles(ROOT_DIR);
-    const entries = [];
-    for (const f of files) {
-      const safe = resolveSafeSourcePath(f.path);
-      if (safe) {
-        entries.push({ name: f.path, data: fs.readFileSync(safe) });
+    try {
+      const mode = String(req.query.mode || "source").toLowerCase();
+      if (mode === "static") {
+        const distDir2 = path3.join(ROOT_DIR, "dist");
+        const zipBuffer2 = await buildVercelStaticZip(distDir2, ROOT_DIR);
+        res.setHeader("Content-Type", "application/zip");
+        res.setHeader("Content-Disposition", 'attachment; filename="zayro-studio-vercel-static.zip"');
+        res.setHeader("Cache-Control", "no-store");
+        res.send(zipBuffer2);
+        return;
       }
+      const files = collectProjectSourceFiles(ROOT_DIR);
+      const zipBuffer = await buildVercelSourceZip(ROOT_DIR, files, resolveSafeSourcePath);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", 'attachment; filename="zayro-studio-full-code.zip"');
+      res.setHeader("Cache-Control", "no-store");
+      res.send(zipBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Could not build Vercel deployment package."
+      });
     }
-    const zipBuffer = buildZipBuffer(entries);
-    res.setHeader("Content-Type", "application/zip");
-    res.setHeader("Content-Disposition", 'attachment; filename="zayro-studio-full-code.zip"');
-    res.send(zipBuffer);
+  });
+  app.get("/api/admin/source-code/vercel", requireAuth, async (req, res) => {
+    if (!req.authUser?.isOwner) {
+      res.status(403).json({ error: "Owner access required." });
+      return;
+    }
+    try {
+      const distDir2 = path3.join(ROOT_DIR, "dist");
+      const zipBuffer = await buildVercelStaticZip(distDir2, ROOT_DIR);
+      res.setHeader("Content-Type", "application/zip");
+      res.setHeader("Content-Disposition", 'attachment; filename="zayro-studio-vercel-static.zip"');
+      res.setHeader("Cache-Control", "no-store");
+      res.send(zipBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : "Could not build static Vercel package."
+      });
+    }
   });
   app.get("/api/admin/animations", requireAuth, (req, res) => {
     const user = req.authUser;
@@ -6488,20 +7242,209 @@ async function startServer() {
     schedulePersist();
     res.json({ ok: true, usersCount: store.users.length });
   });
-  const distDir = path.resolve(ROOT_DIR, "dist");
-  const distIndexPath = path.resolve(distDir, "index.html");
+  const geminiAi = process.env.GEMINI_API_KEY?.trim() ? new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY.trim(),
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+  }) : null;
+  const geminiAudioAi = process.env.GEMINI_API_KEY?.trim() ? new GoogleGenAI({
+    apiKey: process.env.GEMINI_API_KEY.trim(),
+    apiVersion: "v1beta",
+    httpOptions: { headers: { "User-Agent": "aistudio-build" } }
+  }) : null;
+  app.post("/api/ai-animator/generate", async (req, res) => {
+    try {
+      if (!geminiAi) {
+        res.status(503).json({
+          error: "GEMINI_API_KEY is not configured on this server. Add it or use Offline Preview mode."
+        });
+        return;
+      }
+      const body = req.body;
+      const promptText = String(body?.prompt || "").trim().slice(0, 1200);
+      if (!promptText) {
+        res.status(400).json({ error: "Please describe the video animation you want to generate." });
+        return;
+      }
+      const durationSec = Math.max(6, Math.min(30, Number(body?.durationSec) || 12));
+      const style = String(body?.style || "Action Movie").slice(0, 60);
+      const skins = Array.isArray(body?.skins) ? body.skins.slice(0, 4) : [];
+      const textures = Array.isArray(body?.resourceTextures) ? body.resourceTextures.slice(0, 6) : [];
+      const skinDesc = skins.length > 0 ? skins.map((s, idx) => `slotIndex=${idx}: ${String(s.name || `Hero_${idx + 1}`)}`).join(", ") : "slotIndex=0: Hero_1, slotIndex=1: Rival_2";
+      const texDesc = textures.length > 0 ? textures.map((t) => String(t.name || "block.png")).join(", ") : "procedural stone and grass voxel blocks";
+      const sysInstruction = `You are a 3D Minecraft/Bloxd voxel movie director. Create a cohesive ${durationSec}-second multi-scene animated movie plan in JSON matching the user's prompt.
+Style: ${style}
+Available character slots: ${skinDesc}
+Uploaded resource pack block textures: ${texDesc}
+Rules:
+- Create 3 to 5 continuous scenes covering 0 to ${durationSec} seconds without gaps.
+- Keep actor positions within [-7, 7] on X and Z.
+- Each scene must include dynamic actions ('idle','walk','sprint','attack','jump','wave') and vivid subtitles.
+- narrationScript should be 1-3 punchy spoken narrator sentences matching the movie mood.`;
+      const multimodalInputs = [{ type: "text", text: `${sysInstruction}
+
+User Story Prompt: ${promptText}` }];
+      const attachImagePart = (dataUrl) => {
+        if (!dataUrl || typeof dataUrl !== "string") return;
+        const m = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return;
+        if (m[2].length > 35e4) return;
+        multimodalInputs.push({
+          type: "image",
+          data: m[2],
+          mime_type: m[1]
+        });
+      };
+      for (const s of skins) attachImagePart(s.dataUrl);
+      for (const t of textures.slice(0, 3)) attachImagePart(t.dataUrl);
+      const interaction = await geminiAi.interactions.create({
+        model: "gemini-helium",
+        input: multimodalInputs,
+        store: false,
+        response_format: {
+          type: "text",
+          mime_type: "application/json",
+          schema: {
+            type: "object",
+            properties: {
+              title: { type: "string" },
+              lightingTheme: { type: "string", enum: ["daylight", "sunset", "night", "cyber"] },
+              skyHex: { type: "string" },
+              groundHex: { type: "string" },
+              narrationScript: { type: "string" },
+              scenes: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    startSec: { type: "number" },
+                    endSec: { type: "number" },
+                    subtitle: { type: "string" },
+                    cameraMode: {
+                      type: "string",
+                      enum: ["orbit", "push-in", "pan-left", "wide-battle", "hero-low"]
+                    },
+                    vfx: {
+                      type: "string",
+                      enum: ["none", "sparks", "shockwave", "portal", "rain"]
+                    },
+                    actors: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        properties: {
+                          slotIndex: { type: "number" },
+                          label: { type: "string" },
+                          action: {
+                            type: "string",
+                            enum: ["idle", "walk", "sprint", "attack", "jump", "wave"]
+                          },
+                          startX: { type: "number" },
+                          startZ: { type: "number" },
+                          endX: { type: "number" },
+                          endZ: { type: "number" },
+                          facingYawDeg: { type: "number" }
+                        },
+                        required: [
+                          "slotIndex",
+                          "label",
+                          "action",
+                          "startX",
+                          "startZ",
+                          "endX",
+                          "endZ"
+                        ]
+                      }
+                    }
+                  },
+                  required: ["startSec", "endSec", "subtitle", "cameraMode", "vfx", "actors"]
+                }
+              }
+            },
+            required: ["title", "lightingTheme", "skyHex", "groundHex", "narrationScript", "scenes"]
+          }
+        }
+      });
+      const rawJson = interaction.output_text || "{}";
+      const parsed = JSON.parse(rawJson);
+      res.json({ ok: true, plan: parsed });
+    } catch (err) {
+      console.error("Gemini AI Animator generation failed:", err);
+      res.status(502).json({
+        error: "Gemini Flash could not generate the video plan right now. Please try again."
+      });
+    }
+  });
+  app.post("/api/ai-animator/tts", async (req, res) => {
+    try {
+      if (!geminiAudioAi) {
+        res.status(503).json({ error: "GEMINI_API_KEY is not configured for voiceover." });
+        return;
+      }
+      const body = req.body;
+      const text = String(body?.text || "").trim().slice(0, 600);
+      if (!text) {
+        res.status(400).json({ error: "Narration text is required." });
+        return;
+      }
+      const voice = ["Kore", "Puck", "Charon", "Aoede"].includes(String(body?.voiceName)) ? String(body.voiceName) : "Charon";
+      const interaction = await geminiAudioAi.interactions.create({
+        model: "gemini-3.8-flash-lite-tts",
+        input: text,
+        response_format: { type: "audio" },
+        generation_config: {
+          speech_config: [
+            {
+              language: "en-US",
+              voice
+            }
+          ]
+        },
+        store: false
+      });
+      const audioBase64 = interaction.output_audio?.data;
+      if (!audioBase64) {
+        res.status(502).json({ error: "Audio output unavailable." });
+        return;
+      }
+      res.json({ ok: true, audioBase64, mimeType: "audio/wav" });
+    } catch (err) {
+      console.error("Gemini TTS failed:", err);
+      res.status(502).json({ error: "Voiceover generation failed." });
+    }
+  });
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  server.on("upgrade", (req, socket, head) => {
+    try {
+      const url = new URL(req.url || "/", "http://localhost");
+      if (url.pathname === "/ws") {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit("connection", ws, req);
+        });
+      } else if (process.env.DISABLE_HMR === "true") {
+        socket.destroy();
+      }
+    } catch {
+      socket.destroy();
+    }
+  });
+  const distDir = path3.resolve(ROOT_DIR, "dist");
+  const distIndexPath = path3.resolve(distDir, "index.html");
   const isProd = process.env.NODE_ENV === "production" || Boolean(process.env.RENDER) || process.env.npm_lifecycle_event === "start";
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === "true" ? false : { server }
+      },
       appType: "spa"
     });
     app.use(vite.middlewares);
   } else {
     app.use(express.static(distDir, { maxAge: "1d" }));
     app.get("*", (_req, res) => {
-      if (fs.existsSync(distIndexPath)) {
+      if (fs3.existsSync(distIndexPath)) {
         res.sendFile(distIndexPath);
       } else {
         res.status(503).send("Production build not found. Run `npm run build` first.");
@@ -6521,8 +7464,6 @@ async function startServer() {
     console.error("Unhandled API error:", err);
     res.status(err?.status || 500).json({ error: "Server error occurred. Please retry." });
   });
-  const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: "/ws" });
   wss.on("connection", (ws) => {
     const socketId = crypto2.randomUUID();
     const meta = {
