@@ -35,6 +35,7 @@ import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { MelonSlicesGame } from './MelonSlicesGame';
 import { DiamondSnakeGame } from './DiamondSnakeGame';
 import { ZayroGamesPortal } from '../games/ZayroGamesPortal';
+import { ZAYRO_GAMES } from '../games/zayroGamesMeta';
 import { CodmArenaGame } from '../games/codm/CodmArenaGame';
 
 interface GamesSectionProps {
@@ -306,7 +307,7 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   wsConnected,
   selfSocketId,
 }) => {
-  const { studioUser, authFetch, recordMiniGameScore } = useAuth();
+  const { studioUser, authFetch, recordMiniGameScore, isOfflineMode, enterOnlineMode } = useAuth();
   const { faceCamOn, camLoading, toggleFaceCam, setInlineHostActive } = useFaceCam();
 
   const [selectedGame, setSelectedGame] = useState<AnyGameId>('voxel-dash');
@@ -895,8 +896,8 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
         >
           <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
           <span className="truncate">
-            <span className="sm:hidden">Zayro (12)</span>
-            <span className="hidden sm:inline">Games Made by Zayro (12)</span>
+            <span className="sm:hidden">Zayro ({ZAYRO_GAMES.length})</span>
+            <span className="hidden sm:inline">Offline &amp; Zayro Games ({ZAYRO_GAMES.length})</span>
           </span>
         </button>
         <button
@@ -1199,13 +1200,32 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
               ref={webViewportRef}
               className={`relative bg-slate-950 overflow-hidden ${isFullscreen ? 'flex-1 h-screen' : 'h-[580px]'}`}
             >
-              <iframe
-                key={`${activeWebGame.id}-${webFrameNonce}`}
-                src={activeWebGame.embedUrl}
-                title={activeWebGame.name}
-                className="w-full h-full border-0"
-                allow="fullscreen; gamepad; pointer-lock; autoplay"
-              />
+              {isOfflineMode ? (
+                <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center space-y-4">
+                  <Globe className="w-10 h-10 text-amber-400" />
+                  <h4 className="font-display text-lg font-bold text-white">
+                    {activeWebGame.name} Requires Internet
+                  </h4>
+                  <p className="text-xs text-slate-400 max-w-md">
+                    External web multiplayer games are disabled in Offline Mode. Play Voxel Dash, Melon Slices, Diamond Snake, or all {ZAYRO_GAMES.length} Zayro offline games!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={enterOnlineMode}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold"
+                  >
+                    Switch to Online Mode
+                  </button>
+                </div>
+              ) : (
+                <iframe
+                  key={`${activeWebGame.id}-${webFrameNonce}`}
+                  src={activeWebGame.embedUrl}
+                  title={activeWebGame.name}
+                  className="w-full h-full border-0"
+                  allow="fullscreen; gamepad; pointer-lock; autoplay"
+                />
+              )}
 
               {showInlineFullscreenCam && <FloatingFaceCamOverlay boundsRef={webViewportRef} />}
             </div>

@@ -5,6 +5,7 @@ import {
   BloxdCosmeticsCatalogResponse,
   BloxdCosmeticsResolveResponse,
 } from '../lib/bloxdCharacter';
+import { useAuth } from '../context/AuthContext';
 
 interface BloxdCosmeticsWardrobeProps {
   equippedCosmetics: Record<string, string>;
@@ -74,6 +75,7 @@ export const BloxdCosmeticsWardrobe: React.FC<BloxdCosmeticsWardrobeProps> = ({
   onError,
   onOpenLegacyCustomizer,
 }) => {
+  const { isOfflineMode } = useAuth();
   const [catalog, setCatalog] = useState<BloxdCosmeticsCatalogResponse | null>(null);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [resolving, setResolving] = useState(false);
@@ -82,6 +84,10 @@ export const BloxdCosmeticsWardrobe: React.FC<BloxdCosmeticsWardrobeProps> = ({
   const [viewMode, setViewMode] = useState<'browse' | 'equipped'>('browse');
 
   useEffect(() => {
+    if (isOfflineMode) {
+      setLoadingCatalog(false);
+      return;
+    }
     let active = true;
     setLoadingCatalog(true);
     fetch('/api/bloxd/cosmetics')
@@ -105,7 +111,7 @@ export const BloxdCosmeticsWardrobe: React.FC<BloxdCosmeticsWardrobeProps> = ({
     return () => {
       active = false;
     };
-  }, [onError]);
+  }, [isOfflineMode, onError]);
 
   const applyCosmetics = useCallback(
     async (nextMap: Record<string, string>) => {
@@ -370,7 +376,22 @@ export const BloxdCosmeticsWardrobe: React.FC<BloxdCosmeticsWardrobeProps> = ({
           </div>
 
           {/* Items Grid */}
-          {loadingCatalog ? (
+          {isOfflineMode ? (
+            <div className="py-8 px-4 rounded-xl bg-[#080e12] border border-amber-500/30 text-center space-y-2.5">
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Live Bloxd.io Store Cosmetics require <strong className="text-emerald-300">Online Mode</strong>. In Offline Mode you can freely use the full Custom Color Studio or upload any local 64×64 .PNG skin!
+              </p>
+              {onOpenLegacyCustomizer && (
+                <button
+                  type="button"
+                  onClick={onOpenLegacyCustomizer}
+                  className="px-3.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 text-xs font-bold transition-colors"
+                >
+                  Open Custom Color Studio
+                </button>
+              )}
+            </div>
+          ) : loadingCatalog ? (
             <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-slate-400">
               <Loader2 className="w-5 h-5 text-emerald-400 animate-spin" />
               <span>Loading all Bloxd.io cosmetics...</span>

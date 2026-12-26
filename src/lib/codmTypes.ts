@@ -176,3 +176,113 @@ export interface CodmKillFeedItem {
   headshot: boolean;
   timestamp: number;
 }
+
+export type CodmOpticId = 'iron' | 'red-dot' | 'scope-4x';
+export type CodmMuzzleId = 'standard' | 'silencer';
+export type CodmGrenadeId = 'frag' | 'smoke' | 'flash';
+export type CodmPracticeKind = 'team' | 'solo' | 'gun-game';
+
+export const CODM_OPTICS: Record<
+  CodmOpticId,
+  { id: CodmOpticId; name: string; adsFovDelta: number; spreadMult: number; desc: string }
+> = {
+  iron: {
+    id: 'iron',
+    name: 'Iron Sights',
+    adsFovDelta: 0,
+    spreadMult: 1,
+    desc: 'Fast snap ADS • Default sight picture',
+  },
+  'red-dot': {
+    id: 'red-dot',
+    name: 'Red Dot Reflex',
+    adsFovDelta: -6,
+    spreadMult: 0.72,
+    desc: '-28% ADS spread • Precision dot lens',
+  },
+  'scope-4x': {
+    id: 'scope-4x',
+    name: '4× Tactical Scope',
+    adsFovDelta: -24,
+    spreadMult: 0.48,
+    desc: 'Deep 4× zoom • Long-range crosshair',
+  },
+};
+
+export const CODM_MUZZLES: Record<
+  CodmMuzzleId,
+  { id: CodmMuzzleId; name: string; silenced: boolean; recoilMult: number; rangeBonus: number; desc: string }
+> = {
+  standard: {
+    id: 'standard',
+    name: 'Standard Muzzle',
+    silenced: false,
+    recoilMult: 1,
+    rangeBonus: 0,
+    desc: 'Unmodified velocity & loud report',
+  },
+  silencer: {
+    id: 'silencer',
+    name: 'Tactical Silencer',
+    silenced: true,
+    recoilMult: 0.76,
+    rangeBonus: 14,
+    desc: '-24% recoil • Stealth shot & muted report',
+  },
+};
+
+export const CODM_GRENADES: Record<
+  CodmGrenadeId,
+  { id: CodmGrenadeId; name: string; short: string; colorHex: string; fuseMs: number }
+> = {
+  frag: { id: 'frag', name: 'Frag Grenade', short: 'FRAG', colorHex: '#f97316', fuseMs: 1350 },
+  smoke: { id: 'smoke', name: 'Smoke Screen', short: 'SMOKE', colorHex: '#94a3b8', fuseMs: 1000 },
+  flash: { id: 'flash', name: 'Flashbang', short: 'FLASH', colorHex: '#fef08a', fuseMs: 950 },
+};
+
+export const GUN_GAME_ORDER: CodmWeaponId[] = [
+  'by15',
+  'qq9',
+  'm4a1',
+  'dlq33',
+  'qq9',
+  'by15',
+  'm4a1',
+  'dlq33',
+];
+
+export interface CodmRankTier {
+  name: string;
+  minXp: number;
+  color: string;
+}
+
+export const CODM_RANK_TIERS: CodmRankTier[] = [
+  { name: 'Rookie', minXp: 0, color: '#94a3b8' },
+  { name: 'Veteran', minXp: 300, color: '#38bdf8' },
+  { name: 'Elite', minXp: 800, color: '#34d399' },
+  { name: 'Pro', minXp: 1500, color: '#a78bfa' },
+  { name: 'Master', minXp: 2600, color: '#f59e0b' },
+  { name: 'Grandmaster', minXp: 4200, color: '#fb7185' },
+  { name: 'Legendary', minXp: 6500, color: '#facc15' },
+];
+
+export function getCodmRankInfo(xp: number): {
+  tier: CodmRankTier;
+  nextTier: CodmRankTier | null;
+  progressPct: number;
+} {
+  let current = CODM_RANK_TIERS[0];
+  let next: CodmRankTier | null = CODM_RANK_TIERS[1] ?? null;
+  for (let i = 0; i < CODM_RANK_TIERS.length; i++) {
+    if (xp >= CODM_RANK_TIERS[i].minXp) {
+      current = CODM_RANK_TIERS[i];
+      next = CODM_RANK_TIERS[i + 1] ?? null;
+    }
+  }
+  const progressPct = next
+    ? Math.min(100, Math.max(0, ((xp - current.minXp) / Math.max(1, next.minXp - current.minXp)) * 100))
+    : 100;
+  return { tier: current, nextTier: next, progressPct };
+}
+

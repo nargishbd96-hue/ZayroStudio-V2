@@ -72,6 +72,8 @@ export const BlockId = {
   END_STONE: 46,
   ALLIUM: 47,
   POPPY: 48,
+  GOLD_CHECKPOINT: 49,
+  EMERALD_FINISH: 50,
 } as const;
 
 export type BlockNumericId = (typeof BlockId)[keyof typeof BlockId];
@@ -765,6 +767,34 @@ export const BLOCK_DEFS: Record<number, BlockDefinition> = {
     drop: BlockId.POPPY,
     fallbackColor: '#ef4444',
   },
+  [BlockId.GOLD_CHECKPOINT]: {
+    id: BlockId.GOLD_CHECKPOINT,
+    name: 'Gold Checkpoint',
+    topTex: 'gold_block.png',
+    sideTex: 'gold_block.png',
+    bottomTex: 'gold_block.png',
+    solid: true,
+    transparent: false,
+    emissive: true,
+    hardness: 2.2,
+    tool: 'pickaxe',
+    drop: BlockId.GOLD_CHECKPOINT,
+    fallbackColor: '#facc15',
+  },
+  [BlockId.EMERALD_FINISH]: {
+    id: BlockId.EMERALD_FINISH,
+    name: 'Emerald Finish',
+    topTex: 'emerald_block.png',
+    sideTex: 'emerald_block.png',
+    bottomTex: 'emerald_block.png',
+    solid: true,
+    transparent: false,
+    emissive: true,
+    hardness: 2.4,
+    tool: 'pickaxe',
+    drop: BlockId.EMERALD_FINISH,
+    fallbackColor: '#10b981',
+  },
 };
 
 export interface ItemMeta {
@@ -1038,6 +1068,30 @@ export const SURVIVAL_RECIPES: CraftingRecipe[] = [
     category: 'Blocks',
   },
 ];
+
+export function matchCraftingGrid(
+  grid: Array<ItemOrBlockId | null>
+): CraftingRecipe | null {
+  const counts = new Map<ItemOrBlockId, number>();
+  let totalItems = 0;
+  for (const cell of grid) {
+    if (cell !== null && cell !== BlockId.AIR) {
+      counts.set(cell, (counts.get(cell) ?? 0) + 1);
+      totalItems++;
+    }
+  }
+  if (totalItems === 0) return null;
+
+  for (const rec of SURVIVAL_RECIPES) {
+    const reqTotal = rec.ingredients.reduce((acc, ing) => acc + ing.count, 0);
+    if (reqTotal !== totalItems) continue;
+    const exact = rec.ingredients.every(
+      (ing) => (counts.get(ing.item) ?? 0) === ing.count
+    );
+    if (exact) return rec;
+  }
+  return null;
+}
 
 // Deterministic integer hash + 2D/3D smooth value noise
 function hash2(x: number, z: number, seed: number): number {
@@ -1458,10 +1512,75 @@ export class VoxelWorld {
     this.set(cx, by + 2, cz, BlockId.TORCH);
     this.set(cx - 2, by + 1, cz, BlockId.CRAFTING_TABLE);
   }
+
+  public buildParkourCourse(): {
+    startX: number;
+    startY: number;
+    startZ: number;
+    dirtyChunks: Array<[number, number]>;
+  } {
+    const startX = 48;
+    const startZ = 48;
+    const baseY = this.getSurfaceY(startX, startZ) + 2;
+
+    // Starting Gold Pad right near spawn
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        this.set(startX + dx, baseY, startZ + dz, BlockId.STONEBRICK);
+      }
+    }
+    this.set(startX, baseY, startZ, BlockId.GOLD_CHECKPOINT);
+    this.set(startX - 1, baseY + 1, startZ - 1, BlockId.TORCH);
+    this.set(startX + 1, baseY + 1, startZ - 1, BlockId.TORCH);
+
+    const nodes: Array<{ x: number; y: number; z: number; block: BlockNumericId }> = [
+      { x: 48, y: baseY + 1, z: 44, block: BlockId.PLANKS_MAPLE },
+      { x: 48, y: baseY + 2, z: 40, block: BlockId.GLASS },
+      { x: 51, y: baseY + 3, z: 37, block: BlockId.RED_WOOL },
+      { x: 54, y: baseY + 3, z: 34, block: BlockId.GOLD_CHECKPOINT }, // Checkpoint 1
+      { x: 57, y: baseY + 4, z: 31, block: BlockId.PLANKS_CHERRY },
+      { x: 60, y: baseY + 5, z: 29, block: BlockId.BLUE_WOOL },
+      { x: 63, y: baseY + 6, z: 27, block: BlockId.GLASS },
+      { x: 66, y: baseY + 6, z: 25, block: BlockId.GOLD_CHECKPOINT }, // Checkpoint 2
+      { x: 69, y: baseY + 7, z: 28, block: BlockId.GREEN_WOOL },
+      { x: 71, y: baseY + 8, z: 32, block: BlockId.MOONSTONE_BLOCK },
+      { x: 73, y: baseY + 9, z: 36, block: BlockId.DIAMOND_BLOCK },
+    ];
+
+    for (const n of nodes) {
+      this.set(n.x, n.y, n.z, n.block);
+      if (n.block === BlockId.GOLD_CHECKPOINT) {
+        this.set(n.x + 1, n.y, n.z, BlockId.STONEBRICK);
+        this.set(n.x + 1, n.y + 1, n.z, BlockId.TORCH);
+      }
+    }
+
+    // Finish Emerald Platform
+    const fx = 75;
+    const fy = baseY + 10;
+    const fz = 40;
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        this.set(fx + dx, fy, fz + dz, BlockId.GOLD_CHECKPOINT);
+      }
+    }
+    this.set(fx, fy, fz, BlockId.EMERALD_FINISH);
+    this.set(fx - 1, fy + 1, fz - 1, BlockId.TORCH);
+    this.set(fx + 1, fy + 1, fz + 1, BlockId.TORCH);
+
+    const dirtyChunks: Array<[number, number]> = [];
+    for (let cz = 1; cz < WORLD_SIZE_Z / CHUNK_SIZE; cz++) {
+      for (let cx = 1; cx < WORLD_SIZE_X / CHUNK_SIZE; cx++) {
+        dirtyChunks.push([cx, cz]);
+      }
+    }
+
+    return { startX: startX + 0.5, startY: baseY + 1.2, startZ: startZ + 0.5, dirtyChunks };
+  }
 }
 
 // =========================================================================
-// TEXTURE ATLAS BUILDER (Supports Official Defaults + Custom .zip Override!)
+// TEXTURE ATLAS BUILDER (Supports Official Defaults + Custom .zip/.png Override!)
 // =========================================================================
 
 export interface VoxelAtlasHandle {
@@ -1469,6 +1588,7 @@ export interface VoxelAtlasHandle {
   tileIndexMap: Map<string, number>;
   gridCols: number;
   applyCustomZip: (zipFile: File) => Promise<number>;
+  applyCustomPngFiles: (files: FileList | File[]) => Promise<number>;
   resetToDefault: () => Promise<void>;
   dispose: () => void;
 }
@@ -1507,7 +1627,20 @@ export async function createVoxelAtlas(maxAnisotropy: number): Promise<VoxelAtla
     const ty = Math.floor(idx / gridCols) * tilePx;
     ctx.fillStyle = hex;
     ctx.fillRect(tx, ty, tilePx, tilePx);
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
+    // Crisp 16x16 procedural pixel noise for authentic voxel feel
+    for (let py = 0; py < tilePx; py++) {
+      for (let px = 0; px < tilePx; px++) {
+        const n = ((px * 37 + py * 53 + idx * 17) & 15) / 15;
+        if (n > 0.65) {
+          ctx.fillStyle = 'rgba(255,255,255,0.12)';
+          ctx.fillRect(tx + px, ty + py, 1, 1);
+        } else if (n < 0.28) {
+          ctx.fillStyle = 'rgba(0,0,0,0.14)';
+          ctx.fillRect(tx + px, ty + py, 1, 1);
+        }
+      }
+    }
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
     ctx.strokeRect(tx + 0.5, ty + 0.5, tilePx - 1, tilePx - 1);
   };
 
@@ -1578,11 +1711,61 @@ export async function createVoxelAtlas(maxAnisotropy: number): Promise<VoxelAtla
     return replaced;
   };
 
+  const applyCustomPngFiles = async (files: FileList | File[]): Promise<number> => {
+    const arr = Array.from(files).filter((f) => /\.png$/i.test(f.name));
+    if (arr.length === 0) return 0;
+
+    const byName = new Map<string, File>();
+    arr.forEach((f) => byName.set(f.name.toLowerCase(), f));
+
+    let replaced = 0;
+    // Direct filename matches first, or if only 1 PNG is uploaded apply to STONEBRICK/GRASS/WOOD preview blocks or matching names
+    await Promise.all(
+      ALL_BLOCK_TEX_FILES.map(async (file) => {
+        const idx = tileIndexMap.get(file);
+        if (idx === undefined) return;
+        const hit = byName.get(file.toLowerCase());
+        if (!hit) return;
+        const objUrl = URL.createObjectURL(hit);
+        const img = await loadImgFromUrl(objUrl);
+        URL.revokeObjectURL(objUrl);
+        if (!img) return;
+        const tx = (idx % gridCols) * tilePx;
+        const ty = Math.floor(idx / gridCols) * tilePx;
+        ctx.clearRect(tx, ty, tilePx, tilePx);
+        ctx.drawImage(img, tx, ty, tilePx, tilePx);
+        replaced++;
+      })
+    );
+
+    // If user picked custom PNG(s) with arbitrary names (e.g. my_custom_block.png), paint sequentially onto showcase blocks (Stonebricks, Planks, Wool)
+    if (replaced === 0) {
+      const showcaseTargets = ['stonebrick.png', 'planks_maple.png', 'grass_top.png', 'diamond_block.png', 'gold_block.png', 'emerald_block.png'];
+      for (let i = 0; i < Math.min(arr.length, showcaseTargets.length); i++) {
+        const idx = tileIndexMap.get(showcaseTargets[i]);
+        if (idx === undefined) continue;
+        const objUrl = URL.createObjectURL(arr[i]);
+        const img = await loadImgFromUrl(objUrl);
+        URL.revokeObjectURL(objUrl);
+        if (!img) continue;
+        const tx = (idx % gridCols) * tilePx;
+        const ty = Math.floor(idx / gridCols) * tilePx;
+        ctx.clearRect(tx, ty, tilePx, tilePx);
+        ctx.drawImage(img, tx, ty, tilePx, tilePx);
+        replaced++;
+      }
+    }
+
+    texture.needsUpdate = true;
+    return replaced;
+  };
+
   return {
     texture,
     tileIndexMap,
     gridCols,
     applyCustomZip,
+    applyCustomPngFiles,
     resetToDefault: loadDefaults,
     dispose: () => texture.dispose(),
   };

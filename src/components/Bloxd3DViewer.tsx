@@ -2,6 +2,7 @@ import React, { forwardRef, useEffect, useImperativeHandle, useRef } from 'react
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import {
   BloxdCharacterConfig,
   BloxdPose,
@@ -29,6 +30,7 @@ export type StudioLightingTheme = 'emerald-void' | 'nether-lava' | 'skywars-day'
 
 export interface Bloxd3DViewerHandle {
   capturePng: (transparentBg?: boolean) => string | null;
+  exportGlb: () => Promise<ArrayBuffer>;
   resetCamera: () => void;
 }
 
@@ -257,6 +259,7 @@ function buildOfficialBloxdCharacterGroup(
   const makeBone = (boneName: string): THREE.Group => {
     const def = OFFICIAL_GEOMETRY[boneName];
     const grp = new THREE.Group();
+    grp.name = boneName;
     if (!def) return grp;
     grp.position.set(def.pivot[0], def.pivot[1], def.pivot[2]);
     for (const part of def.parts) {
@@ -277,6 +280,16 @@ function buildOfficialBloxdCharacterGroup(
   const rightArmPivot = makeBone('RightArm');
   const leftLegPivot = makeBone('LeftLeg');
   const rightLegPivot = makeBone('RightLeg');
+
+  const leftHandMount = new THREE.Group();
+  leftHandMount.name = 'LeftHand';
+  leftHandMount.position.set(0.06, -0.64, 0.08);
+  leftArmPivot.add(leftHandMount);
+
+  const rightHandMount = new THREE.Group();
+  rightHandMount.name = 'RightHand';
+  rightHandMount.position.set(-0.06, -0.64, 0.08);
+  rightArmPivot.add(rightHandMount);
 
   torsoGroup.add(headGroup, leftArmPivot, rightArmPivot);
   root.add(torsoGroup, leftLegPivot, rightLegPivot);
@@ -497,8 +510,9 @@ function buildBloxdCharacterGroup(
   });
 
   // 1. LEGS (grounded at y = 0 -> hip at y = 0.75)
-  const makeLeg = (xOffset: number) => {
+  const makeLeg = (xOffset: number, boneName: string) => {
     const pivot = new THREE.Group();
+    pivot.name = boneName;
     pivot.position.set(xOffset, 0.75, 0);
 
     const upperLeg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.56, 0.24), pantsMat);
@@ -516,8 +530,8 @@ function buildBloxdCharacterGroup(
     root.add(pivot);
     return pivot;
   };
-  const leftLegPivot = makeLeg(-0.13);
-  const rightLegPivot = makeLeg(0.13);
+  const leftLegPivot = makeLeg(-0.13, 'LeftLeg');
+  const rightLegPivot = makeLeg(0.13, 'RightLeg');
 
   // 2. TORSO (y = 0.75 to 1.50, center at 1.125)
   const torsoMaterials = [
@@ -529,6 +543,7 @@ function buildBloxdCharacterGroup(
     new THREE.MeshStandardMaterial({ map: torsoBackTex, roughness: 0.65, metalness: 0.06 }), // -z back
   ];
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.75, 0.28), torsoMaterials);
+  torso.name = 'TorsoNode';
   torso.position.set(0, 1.125, 0);
   torso.castShadow = true;
   torso.receiveShadow = true;
@@ -542,6 +557,7 @@ function buildBloxdCharacterGroup(
 
   // 3. HEAD GROUP (pivot at neck y = 1.50)
   const headGroup = new THREE.Group();
+  headGroup.name = 'Head';
   headGroup.position.set(0, 1.5, 0);
 
   const headSideMat = new THREE.MeshStandardMaterial({
@@ -691,19 +707,24 @@ function buildBloxdCharacterGroup(
     roughness: 0.65,
     metalness: 0.05,
   });
-  const makeArm = (xOffset: number) => {
+  const makeArm = (xOffset: number, boneName: string, handName: string) => {
     const pivot = new THREE.Group();
+    pivot.name = boneName;
     pivot.position.set(xOffset, 1.44, 0);
     const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), limbMat);
     armMesh.position.set(0, -0.28, 0);
     armMesh.castShadow = true;
     armMesh.receiveShadow = true;
     pivot.add(armMesh);
+    const hand = new THREE.Group();
+    hand.name = handName;
+    hand.position.set(0, -0.62, 0.08);
+    pivot.add(hand);
     root.add(pivot);
     return pivot;
   };
-  const leftArmPivot = makeArm(-0.39);
-  const rightArmPivot = makeArm(0.39);
+  const leftArmPivot = makeArm(-0.39, 'LeftArm', 'LeftHand');
+  const rightArmPivot = makeArm(0.39, 'RightArm', 'RightHand');
 
   // 5. HELD ITEM IN RIGHT HAND
   let orbMesh: THREE.Mesh | null = null;
@@ -908,6 +929,42 @@ export const Bloxd3DViewer = forwardRef<Bloxd3DViewerHandle, Bloxd3DViewerProps>
         }
         return dataUrl;
       },
+      exportGlb: async () => {
+        const rt = runtimeRef.current;
+        if (!rt || !rt.characterGroup) {
+          throw new Error('3D character is still loading.');
+        }
+        const clone = rt.characterGroup.root.clone(true);
+        clone.position.set(0, 0, 0);
+        clone.rotation.set(0, 0, 0);
+        clone.traverse((obj) => {
+          if (
+            obj.name === 'Head' ||
+            obj.name === 'LeftArm' ||
+            obj.name === 'RightArm' ||
+            obj.name === 'LeftLeg' ||
+            obj.name === 'RightLeg'
+          ) {
+            obj.rotation.set(0, 0, 0);
+          }
+        });
+        const exporter = new GLTFExporter();
+        return new Promise<ArrayBuffer>((resolve, reject) => {
+          exporter.parse(
+            clone,
+            (result) => {
+              if (result instanceof ArrayBuffer) {
+                resolve(result);
+              } else {
+                const json = JSON.stringify(result);
+                resolve(new TextEncoder().encode(json).buffer);
+              }
+            },
+            (err) => reject(err instanceof Error ? err : new Error('Failed to export GLB')),
+            { binary: true }
+          );
+        });
+      },
       resetCamera: () => {
         const rt = runtimeRef.current;
         if (!rt) return;
@@ -1032,6 +1089,9 @@ export const Bloxd3DViewer = forwardRef<Bloxd3DViewerHandle, Bloxd3DViewerProps>
         characterGroup = buildBloxdCharacterGroup(nextConfig, renderer);
         characterGroup.root.rotation.y = prevY;
         scene.add(characterGroup.root);
+        if (runtimeRef.current) {
+          runtimeRef.current.characterGroup = characterGroup;
+        }
       };
 
       const applyTheme = (theme: StudioLightingTheme) => {

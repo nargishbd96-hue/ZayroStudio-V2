@@ -43,6 +43,7 @@ import {
   createCharacterFromPlayerName,
   mapBloxdRanksToNametagRank,
 } from '../lib/bloxdCharacter';
+import { BLOXD_STORY_CAST_ROSTER } from '../lib/bloxdCastingRoster';
 import {
   NAMETAG_RANKS,
   NametagRenderOptions,
@@ -269,7 +270,7 @@ const StickerCardCanvas: React.FC<{
 StickerCardCanvas.displayName = 'StickerCardCanvas';
 
 export const BloxdHubSection: React.FC = () => {
-  const { studioUser, updateStudioProfile } = useAuth();
+  const { studioUser, updateStudioProfile, isOfflineMode } = useAuth();
   const [activeTool, setActiveTool] = useState<BloxdSubTool>('skin');
 
   const isOwnerUser =
@@ -280,7 +281,9 @@ export const BloxdHubSection: React.FC = () => {
   const [fetchingLook, setFetchingLook] = useState<boolean>(false);
   const [fetchedLook, setFetchedLook] = useState<OfficialBloxdLookResponse | null>(null);
   const [officialSkinImg, setOfficialSkinImg] = useState<HTMLImageElement | null>(null);
-  const [wardrobeMode, setWardrobeMode] = useState<'wardrobe' | 'custom'>('wardrobe');
+  const [wardrobeMode, setWardrobeMode] = useState<'wardrobe' | 'custom'>(() =>
+    isOfflineMode ? 'custom' : 'wardrobe'
+  );
   const [equippedCosmetics, setEquippedCosmetics] = useState<Record<string, string>>({});
   const [equippedLabels, setEquippedLabels] = useState<Record<string, string>>({});
   const skinUploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -384,6 +387,15 @@ export const BloxdHubSection: React.FC = () => {
       }
       return;
     }
+    if (isOfflineMode) {
+      if (!silentOnFail) {
+        setStatusNotice({
+          type: 'ok',
+          text: 'Live Bloxd.io player lookup needs Online Mode — upload a local 64×64 .PNG skin or edit colors in Custom Wardrobe!',
+        });
+      }
+      return;
+    }
 
     setFetchingLook(true);
     try {
@@ -452,7 +464,7 @@ export const BloxdHubSection: React.FC = () => {
     } finally {
       setFetchingLook(false);
     }
-  }, []);
+  }, [isOfflineMode]);
 
   const handleApplyWardrobeResolved = useCallback(
     async (resolved: BloxdCosmeticsResolveResponse) => {
@@ -652,6 +664,53 @@ export const BloxdHubSection: React.FC = () => {
     if (!png) return;
     const slug = config.playerName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'bloxd_skin';
     downloadDataUrl(png, `${slug}_3d_${pose}.png`);
+  };
+
+  const handleExport3dGlb = async () => {
+    try {
+      const buffer = await viewerRef.current?.exportGlb();
+      if (!buffer) return;
+      const blob = new Blob([buffer], { type: 'model/gltf-binary' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const slug = config.playerName.replace(/[^a-zA-Z0-9_-]/g, '_') || 'bloxd_character';
+      a.href = url;
+      a.download = `${slug}.glb`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setStatusNotice({
+        type: 'ok',
+        text: `Downloaded 3D model "${slug}.glb" (ready for BloxdCut 3D)!`,
+      });
+    } catch (err) {
+      setStatusNotice({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Could not export .GLB 3D model.',
+      });
+    }
+  };
+
+  const handleUploadCustomSkinPng = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!dataUrl) return;
+      setConfig((prev) => ({
+        ...prev,
+        useOfficialSkin: true,
+        customSkinDataUrl: dataUrl,
+      }));
+      setStatusNotice({
+        type: 'ok',
+        text: `Loaded custom skin "${file.name}" onto 3D Bloxd rig!`,
+      });
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleExport64Skin = () => {
@@ -1106,6 +1165,25 @@ export const BloxdHubSection: React.FC = () => {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#080e12] border border-slate-800 hover:border-amber-500/40 text-xs font-semibold text-slate-200 whitespace-nowrap cursor-pointer">
+                    <Upload className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Upload Skin (.PNG)</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/*"
+                      onChange={handleUploadCustomSkinPng}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleExport3dGlb()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#080e12] border border-slate-800 hover:border-fuchsia-500/50 text-xs font-semibold text-slate-200 whitespace-nowrap"
+                    title="Download rigged 3D Bloxd character (.GLB) for BloxdCut 3D Studio"
+                  >
+                    <Download className="w-3.5 h-3.5 text-fuchsia-400" />
+                    <span>3D Model (.GLB)</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => handleExport3dPng(true)}
@@ -1130,6 +1208,38 @@ export const BloxdHubSection: React.FC = () => {
                     <Camera className="w-3.5 h-3.5" />
                     <span>Send Pose to PFP</span>
                   </button>
+                </div>
+              </div>
+
+              {/* BLACKOUT Movie Cast Quick-Load for 1-Click .GLB / 64x64 Skin Download */}
+              <div className="pt-2 border-t border-slate-800/80 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold uppercase tracking-wider text-slate-400">
+                    BLACKOUT Movie Cast Presets (Click to Preview &amp; Download .GLB / Skin)
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-1">
+                  {BLOXD_STORY_CAST_ROSTER.map((slot) => (
+                    <button
+                      key={slot.slotId}
+                      type="button"
+                      onClick={() => {
+                        setConfig({ ...slot.config, useOfficialSkin: false });
+                        setWardrobeMode('custom');
+                        setStatusNotice({
+                          type: 'ok',
+                          text: `Loaded "${slot.actorName}" — click "3D Model (.GLB)" or "64×64 Skin" to download!`,
+                        });
+                      }}
+                      className={`px-2 py-1 rounded-md text-[11px] font-mono border transition-colors whitespace-nowrap ${
+                        config.playerName === slot.actorName
+                          ? 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200 font-semibold'
+                          : 'bg-[#080e12] border-slate-800 text-slate-300 hover:border-slate-600'
+                      }`}
+                    >
+                      @{slot.actorName}
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>

@@ -1,0 +1,14 @@
+node_modules
+dist-server
+dev-dist
+.data
+data
+.git
+.aistudio
+public/assets/aistudio
+Dockerfile
+.dockerignore
+.env
+.env.local
+.env.*.local
+*.log

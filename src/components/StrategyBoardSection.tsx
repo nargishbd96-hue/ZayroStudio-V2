@@ -372,7 +372,7 @@ export const StrategyBoardSection: React.FC<StrategyBoardSectionProps> = ({
   onPostCreated,
   onOpenPostsTab,
 }) => {
-  const { authFetch, studioUser } = useAuth();
+  const { authFetch, studioUser, isOfflineMode } = useAuth();
 
   const [modeFilter, setModeFilter] = useState<'all' | BloxdGameMode>('all');
   const [mapQuery, setMapQuery] = useState('');
@@ -915,6 +915,10 @@ export const StrategyBoardSection: React.FC<StrategyBoardSectionProps> = ({
 
   const handleShareToCommunityFeed = async () => {
     if (sharingPost) return;
+    if (isOfflineMode) {
+      showToast('Community Feed uploads need Online Mode — use Export PNG instead!');
+      return;
+    }
     setSharingPost(true);
     try {
       const card = renderExportCardCanvas();

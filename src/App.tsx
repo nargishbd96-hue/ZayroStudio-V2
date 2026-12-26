@@ -32,6 +32,7 @@ import {
   Phone,
   PhoneOff,
   Radio,
+  Search,
   Share2,
   Sparkles,
   Square,
@@ -39,6 +40,7 @@ import {
   Users,
   Video,
   VideoOff,
+  WifiOff,
   X,
   Youtube,
 } from 'lucide-react';
@@ -58,6 +60,7 @@ import {
   NavTab,
   RankDefinition,
   ResourcePack,
+  SavedAnimationProject,
   SocialMediaItem,
   SpinWheelItem,
   StudioNotification,
@@ -94,11 +97,16 @@ import { MeetingsSection } from './components/MeetingsSection';
 import { ResourcesSection } from './components/ResourcesSection';
 import { TextureMakerSection } from './components/TextureMakerSection';
 import { SpecialFeaturesSection } from './components/SpecialFeaturesSection';
+import {
+  StandaloneSpecialStudio,
+  StandaloneSpecialTool,
+} from './components/StandaloneSpecialStudio';
 import { BloxdHubSection } from './components/BloxdHubSection';
 import { ThumbnailMakerSection } from './components/ThumbnailMakerSection';
 import { StrategyBoardSection } from './components/StrategyBoardSection';
 import { StudioDirectorySection, DirectoryCategoryMeta } from './components/StudioDirectorySection';
 import { PortalSelectorOverlay, StudioPortalMode } from './components/PortalSelectorOverlay';
+import { GlobalStudioSearch, StudioSearchEntry } from './components/GlobalStudioSearch';
 import { BloxdSurvivalSection } from './components/BloxdSurvivalSection';
 import { CodeStudioSection } from './components/CodeStudioSection';
 import { ScreenRecorderSection } from './components/ScreenRecorderSection';
@@ -114,6 +122,8 @@ import { ProfileModal } from './components/ProfileModal';
 import { PlayerProfileModal } from './components/PlayerProfileModal';
 import { NotificationsPanel } from './components/NotificationsPanel';
 import { SafeImage } from './components/SafeImage';
+import { StartupConnectionGate } from './components/StartupConnectionGate';
+import { TopCornerUtilityActions } from './components/TopCornerUtilityActions';
 import { AdminBadgeIcon, canAccessTextureGenerator } from './components/AdminBadgeIcon';
 import { LinkifyText } from './components/LinkifyText';
 import {
@@ -467,6 +477,7 @@ const TAB_TO_CATEGORY: Record<NavTab, NavCategoryId> = {
   'code-studio': 'creator',
   'screen-recorder': 'creator',
   'auto-texture-gen': 'special',
+  'voxel-animator': 'special',
   admin: 'admin',
 };
 
@@ -488,6 +499,42 @@ function getPortalForTab(tabId: NavTab): StudioPortalMode | null {
     return 'zayro';
   }
   return 'bloxd';
+}
+
+function getInitialStandaloneToolFromUrl(): StandaloneSpecialTool | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('mode')?.trim();
+    const tool = params.get('tool')?.trim();
+    const rawTab = params.get('tab')?.trim();
+    const hash = window.location.hash.replace(/^#\/?/, '').trim();
+    if (mode === 'special') {
+      if (tool === 'texture-gen') return 'texture-gen';
+      if (tool === '2d-to-3d') return '2d-to-3d';
+      if (tool === 'skin-converter') return 'skin-converter';
+      if (tool === 'ai-animator') return 'ai-animator';
+      return 'animator';
+    }
+    if (rawTab === 'voxel-animator' || hash === 'special' || hash === 'bloxdcut') {
+      return 'animator';
+    }
+    if (rawTab === 'ai-animator' || hash === 'ai-animator') {
+      return 'ai-animator';
+    }
+    if (rawTab === 'auto-texture-gen' || hash === 'special-texture') {
+      return 'texture-gen';
+    }
+    if (rawTab === '2d-to-3d' || hash === '2d-to-3d') {
+      return '2d-to-3d';
+    }
+    if (rawTab === 'skin-converter' || hash === 'skin-converter') {
+      return 'skin-converter';
+    }
+  } catch {
+    // ignore URL parse error
+  }
+  return null;
 }
 
 function getInitialTabFromUrl(): NavTab {
@@ -527,8 +574,59 @@ interface NavCategoryGroup {
   items: NavSubItem[];
 }
 
-const StudioShell: React.FC = () => {
+interface StudioShellProps {
+  onLaunchSpecialStandalone: (tool: StandaloneSpecialTool) => void;
+}
+
+const OFFLINE_STARTER_WIKI: WikiArticle[] = [
+  {
+    id: 'offline-guide-1',
+    title: 'BloxdCut 3D & 2D-to-3D Offline Workflow',
+    category: 'Tutorials',
+    summary: 'Animate custom .GLB models, batch convert PNG packs, and export skins completely offline.',
+    content:
+      'Open BloxdCut 3D Suite from the Hub selector. You can batch convert entire PNG texture packs to Bloxd-compliant .GLB files (<=7 PBR materials or embedded 1-material NEAREST), paint 64x64 Minecraft skins in Skin Converter, and stage multi-track 3D movies in BloxdCut 3D Animation Studio — all stored locally on your device.',
+    authorId: 'offline-local-user',
+    authorName: 'Zayro Studio',
+    authorUsername: 'ZayroBangladeshYT',
+    status: 'approved',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  },
+  {
+    id: 'offline-guide-2',
+    title: 'Offline Games & Pass-and-Play Guide',
+    category: 'Bloxd.io',
+    summary: 'How to play Ludo King (1-4P), Carrom, Chess, Laser Aim & Party games without internet.',
+    content:
+      'Open Games Hub -> Offline & Zayro Games. Pick Ludo King Offline, Carrom Board Pro, Chess Pro, 1-4 Player Party Hub, or Laser Pointer Aim Tracker. Toggle each seat between Human (Pass & Play on one screen) and Bot AI.',
+    authorId: 'offline-local-user',
+    authorName: 'Zayro Studio',
+    authorUsername: 'ZayroBangladeshYT',
+    status: 'approved',
+    createdAt: '2026-01-01T00:00:00.000Z',
+  },
+];
+
+const OFFLINE_ONLY_GUARDED_TABS = new Set<NavTab>([
+  'posts',
+  'chat',
+  'meetings',
+  'live',
+  'videos',
+  'giveaway',
+  'profiles',
+  'social',
+  'resources',
+  'base-game',
+  'admin',
+]);
+
+const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) => {
   const {
+    connectionMode,
+    isOfflineMode,
+    enterOfflineMode,
+    enterOnlineMode,
     token,
     studioUser,
     restoringSession,
@@ -553,12 +651,12 @@ const StudioShell: React.FC = () => {
   }, [studioUser, faceCamOn, stopFaceCam, bgmPlaying, stopBgm]);
 
   const [activeTab, setActiveTab] = useState<NavTab>(() => getInitialTabFromUrl());
-  const [portalMode, setPortalMode] = useState<'select' | StudioPortalMode>(() => {
+  const [portalMode, setPortalMode] = useState<'select' | Exclude<StudioPortalMode, 'special'>>(() => {
     try {
       const initial = getInitialTabFromUrl();
       if (initial !== 'hub') {
         const target = getPortalForTab(initial);
-        if (target) return target;
+        if (target && target !== 'special') return target;
       }
       const p = new URLSearchParams(window.location.search).get('portal');
       if (p === 'games' || p === 'zayro' || p === 'bloxd') return p;
@@ -568,6 +666,7 @@ const StudioShell: React.FC = () => {
     return 'select';
   });
   const [studio16x9, setStudio16x9] = useState(true);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [expandedCategories, setExpandedCategories] = useState<Record<NavCategoryId, boolean>>(() => {
     const initialCat = TAB_TO_CATEGORY[getInitialTabFromUrl()];
     return {
@@ -617,7 +716,7 @@ const StudioShell: React.FC = () => {
       const nextTab = getInitialTabFromUrl();
       setActiveTab(nextTab);
       const nextPortal = getPortalForTab(nextTab);
-      if (nextPortal) setPortalMode(nextPortal);
+      if (nextPortal && nextPortal !== 'special') setPortalMode(nextPortal);
       const cat = TAB_TO_CATEGORY[nextTab];
       if (cat && cat !== 'hub') {
         setExpandedCategories((prev) => ({ ...prev, [cat]: true }));
@@ -677,6 +776,7 @@ const StudioShell: React.FC = () => {
   const [customGames, setCustomGames] = useState<CustomGameEntry[]>([]);
   const [removedGameIds, setRemovedGameIds] = useState<string[]>([]);
   const [socialItems, setSocialItems] = useState<SocialMediaItem[]>([]);
+  const [savedAnimations, setSavedAnimations] = useState<SavedAnimationProject[]>([]);
   const [selfSocketId, setSelfSocketId] = useState<string | null>(null);
   const [incomingCall, setIncomingCall] = useState<CallInvite | null>(null);
   const [pendingJoinRequest, setPendingJoinRequest] = useState<{
@@ -707,7 +807,7 @@ const StudioShell: React.FC = () => {
   const [loading, setLoading] = useState(false);
 
   const fetchBootstrap = useCallback(async () => {
-    if (!token) return;
+    if (!token || isOfflineMode || token === 'offline-local-mode') return;
     setLoading(true);
     try {
       const res = await authFetch('/api/bootstrap');
@@ -735,6 +835,7 @@ const StudioShell: React.FC = () => {
           customGames?: CustomGameEntry[];
           removedGameIds?: string[];
           socialItems?: SocialMediaItem[];
+          savedAnimations?: SavedAnimationProject[];
         };
         setStudioUser(data.user);
         setMembers(data.members);
@@ -758,20 +859,25 @@ const StudioShell: React.FC = () => {
         setCustomGames(data.customGames ?? []);
         setRemovedGameIds(data.removedGameIds ?? []);
         setSocialItems(data.socialItems ?? []);
+        setSavedAnimations(data.savedAnimations ?? []);
       }
     } finally {
       setLoading(false);
     }
-  }, [token, authFetch, setStudioUser, setRanks]);
+  }, [token, isOfflineMode, authFetch, setStudioUser, setRanks]);
 
   useEffect(() => {
-    if (token && studioUser) {
+    if (isOfflineMode) {
+      setWikiArticles((prev) => (prev.length > 0 ? prev : OFFLINE_STARTER_WIKI));
+      return;
+    }
+    if (token && token !== 'offline-local-mode' && studioUser) {
       void fetchBootstrap();
     }
-  }, [token, studioUser?.id, fetchBootstrap]);
+  }, [isOfflineMode, token, studioUser?.id, fetchBootstrap]);
 
   useEffect(() => {
-    if (!token || !studioUser) return;
+    if (isOfflineMode || !token || token === 'offline-local-mode' || !studioUser) return;
     let ws: WebSocket | null = null;
     let reconnectTimer: number | null = null;
     let closedByCleanup = false;
@@ -1057,7 +1163,16 @@ const StudioShell: React.FC = () => {
       }
       ws?.close();
     };
-  }, [token, studioUser?.id, setRanks, setStudioUser]);
+  }, [isOfflineMode, token, studioUser?.id, setRanks, setStudioUser]);
+
+  if (connectionMode === 'choose') {
+    return (
+      <StartupConnectionGate
+        onChooseOffline={enterOfflineMode}
+        onChooseOnline={enterOnlineMode}
+      />
+    );
+  }
 
   if (restoringSession) {
     return (
@@ -1074,7 +1189,11 @@ const StudioShell: React.FC = () => {
   }
 
   if (!studioUser || !token) {
-    return <EntryAuthGate />;
+    return (
+      <EntryAuthGate
+        onOpenSpecialStandalone={() => onLaunchSpecialStandalone('animator')}
+      />
+    );
   }
 
   // Admin Panel strictly visible ONLY to ZayroBangladeshYT (Owner) or users Zayro granted Admin rank
@@ -1323,6 +1442,12 @@ const StudioShell: React.FC = () => {
           icon: canAccessTextureGenerator(studioUser, ranks) ? Layers : Lock,
           locked: !canAccessTextureGenerator(studioUser, ranks),
         },
+        {
+          id: 'voxel-animator',
+          label: '3D Animation Studio',
+          subtitle: '3D Voxel & Bloxd.io Animator (.glb, .bloxdschem, 1hr export)',
+          icon: Clapperboard,
+        },
       ],
     },
     ...(showAdminTab
@@ -1346,7 +1471,7 @@ const StudioShell: React.FC = () => {
       : []),
   ];
   const allNavCategories: NavCategoryGroup[] = navCategoriesRaw;
-  const portalAllowedCategoryIds: Record<StudioPortalMode, Set<NavCategoryId>> = {
+  const portalAllowedCategoryIds: Record<Exclude<StudioPortalMode, 'special'>, Set<NavCategoryId>> = {
     bloxd: new Set<NavCategoryId>(['creator', 'strategy', 'special', 'community']),
     zayro: new Set<NavCategoryId>(['community', 'watch', 'creator', 'admin']),
     games: new Set<NavCategoryId>(['play']),
@@ -1399,6 +1524,10 @@ const StudioShell: React.FC = () => {
           .filter((cat) => cat.items.length > 0);
 
   const handleEnterPortal = (mode: StudioPortalMode) => {
+    if (mode === 'special') {
+      onLaunchSpecialStandalone('animator');
+      return;
+    }
     setPortalMode(mode);
     if (mode === 'bloxd') {
       setActiveTab('bloxd-studio');
@@ -1412,7 +1541,30 @@ const StudioShell: React.FC = () => {
     }
   };
 
-  const portalLabelMap: Record<'select' | StudioPortalMode, string> = {
+  const handleGlobalSearchSelect = (entry: StudioSearchEntry) => {
+    if (entry.target.kind === 'standalone') {
+      onLaunchSpecialStandalone(entry.target.tool);
+      return;
+    }
+    if (entry.target.kind === 'portal') {
+      handleEnterPortal(entry.target.portal);
+      return;
+    }
+    setPortalMode(entry.target.portal);
+    setActiveTab(entry.target.tab as NavTab);
+    setExpandedCategories((prev) => ({
+      ...prev,
+      creator: true,
+      strategy: true,
+      special: true,
+      community: true,
+      watch: true,
+      play: true,
+      admin: true,
+    }));
+  };
+
+  const portalLabelMap: Record<'select' | Exclude<StudioPortalMode, 'special'>, string> = {
     select: 'ZayroStudio',
     bloxd: 'Bloxd Studio',
     zayro: 'Zayro Studio',
@@ -1446,8 +1598,16 @@ const StudioShell: React.FC = () => {
       : navCategories.find((c) => c.items.some((item) => item.id === activeTab)) ?? navCategories[0];
 
   const selectTabWithCategory = (tabId: NavTab) => {
+    if (tabId === 'voxel-animator') {
+      onLaunchSpecialStandalone('animator');
+      return;
+    }
+    if (tabId === 'auto-texture-gen') {
+      onLaunchSpecialStandalone('texture-gen');
+      return;
+    }
     const targetPortal = getPortalForTab(tabId);
-    if (targetPortal && portalMode !== 'select' && portalMode !== targetPortal) {
+    if (targetPortal && targetPortal !== 'special' && portalMode !== 'select' && portalMode !== targetPortal) {
       setPortalMode(targetPortal);
     }
     setActiveTab(tabId);
@@ -1458,6 +1618,10 @@ const StudioShell: React.FC = () => {
   };
 
   const handleCategoryClick = (cat: NavCategoryGroup) => {
+    if (cat.id === 'special') {
+      onLaunchSpecialStandalone('animator');
+      return;
+    }
     const isAlreadyInCat = cat.items.some((i) => i.id === activeTab);
     if (isAlreadyInCat) {
       setExpandedCategories((prev) => ({ ...prev, [cat.id]: !prev[cat.id] }));
@@ -1470,6 +1634,10 @@ const StudioShell: React.FC = () => {
   };
 
   const handleMobileCategoryClick = (cat: NavCategoryGroup) => {
+    if (cat.id === 'special') {
+      onLaunchSpecialStandalone('animator');
+      return;
+    }
     setExpandedCategories((prev) => ({ ...prev, [cat.id]: true }));
     if (!cat.items.some((i) => i.id === activeTab) && cat.items.length > 0) {
       setActiveTab(cat.items[0].id);
@@ -1520,16 +1688,14 @@ const StudioShell: React.FC = () => {
         }, 5200);
       }}
     >
-      <div className="min-h-screen lg:h-screen w-full bg-transparent text-slate-100 flex items-center justify-center">
+      <div className="app-stage bg-transparent text-slate-100">
       <div
-        className={`w-full flex overflow-hidden transition-all ${
-          studio16x9
-            ? 'min-h-screen lg:min-h-0 lg:h-full lg:max-h-[56.25vw] lg:max-w-[177.78vh] mx-auto lg:border lg:border-emerald-900/60 lg:rounded-xl lg:shadow-2xl bg-[#070d12]/45'
-            : 'min-h-screen lg:h-screen'
+        className={`app-aspect-frame !flex-row bg-[#070d12]/80 ${
+          studio16x9 ? '' : 'app-frame-wide'
         }`}
       >
       {/* Desktop Sidebar (Categorized Accordions + Top Sucipotro Button) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 bg-[#080e12]/90 backdrop-blur-md border-r border-emerald-950/70 z-30 overflow-x-hidden">
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 shrink-0 bg-[#080e12] border-r border-emerald-950/70 z-30 overflow-x-hidden">
         <div className="h-14 px-4 flex items-center gap-2.5 border-b border-emerald-950/70 shrink-0">
           <SafeImage
             src="/assets/aistudio/zayro_main_avatar_e15aed66.png"
@@ -1541,7 +1707,7 @@ const StudioShell: React.FC = () => {
           </span>
         </div>
 
-        <nav className="flex-1 px-2.5 py-3 space-y-1.5 overflow-y-auto overflow-x-hidden">
+        <nav className="flex-1 px-2.5 py-3 space-y-1.5 smooth-scroll">
           <button
             type="button"
             onClick={() => setPortalMode('select')}
@@ -1689,11 +1855,12 @@ const StudioShell: React.FC = () => {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 min-w-0 flex flex-col h-full pb-16 lg:pb-0 overflow-hidden">
-        <header className="h-14 shrink-0 z-30 bg-[#080e12]/90 backdrop-blur-md border-b border-emerald-950/70 px-3 sm:px-5 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
-            <span className="lg:hidden font-display text-sm font-bold text-emerald-300 whitespace-nowrap shrink-0">
-              Zayro Studio
+      <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+        <header className="h-12 sm:h-14 shrink-0 z-30 bg-[#080e12] border-b border-emerald-950/70 px-2.5 sm:px-5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 shrink-0 lg:flex-1 lg:overflow-hidden">
+            <span className="lg:hidden font-display text-xs sm:text-sm font-bold text-emerald-300 whitespace-nowrap shrink-0">
+              <span className="sm:hidden">Zayro</span>
+              <span className="hidden sm:inline">Zayro Studio</span>
             </span>
             <button
               type="button"
@@ -1714,7 +1881,27 @@ const StudioShell: React.FC = () => {
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 min-w-0 overflow-x-auto no-scrollbar py-1">
+            <div className="hidden md:block">
+              <GlobalStudioSearch
+                variant="header"
+                includeAdmin={showAdminTab}
+                onSelectEntry={handleGlobalSearchSelect}
+              />
+            </div>
+            <button
+              type="button"
+              onClick={() => setMobileSearchOpen((v) => !v)}
+              className={`md:hidden inline-flex items-center justify-center w-8 h-8 rounded-lg border transition-colors shrink-0 ${
+                mobileSearchOpen
+                  ? 'bg-[#00e5ff]/20 border-[#00e5ff]/55 text-[#99f6ff]'
+                  : 'bg-[#0d161c]/90 border-slate-800 text-slate-200 hover:border-emerald-500/40'
+              }`}
+              title="Search apps & studios"
+              aria-label="Search apps and studios"
+            >
+              {mobileSearchOpen ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+            </button>
             <button
               type="button"
               onClick={() => setPortalMode('select')}
@@ -1792,6 +1979,22 @@ const StudioShell: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => (isOfflineMode ? enterOnlineMode() : enterOfflineMode())}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isOfflineMode
+                  ? 'bg-amber-500/15 border-amber-500/45 text-amber-300 hover:bg-amber-500/25'
+                  : 'bg-[#0d161c]/90 border-slate-800 hover:border-emerald-500/40 text-emerald-300'
+              }`}
+              title={isOfflineMode ? 'Switch to Online Mode' : 'Switch to Offline Mode'}
+            >
+              {isOfflineMode ? <WifiOff className="w-3.5 h-3.5 shrink-0" /> : <Globe className="w-3.5 h-3.5 shrink-0" />}
+              <span className="hidden xl:inline">{isOfflineMode ? 'Offline · Go Online' : 'Online'}</span>
+            </button>
+
+            <TopCornerUtilityActions compact />
+
+            <button
+              type="button"
               onClick={() => setProfileModalOpen(true)}
               title={`${studioUser.name} (@${studioUser.username})`}
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-[#0d161c]/90 border border-slate-800 hover:border-emerald-500/40 text-xs font-medium text-slate-100 transition-colors whitespace-nowrap shrink-0"
@@ -1811,10 +2014,23 @@ const StudioShell: React.FC = () => {
           </div>
         </header>
 
+        {mobileSearchOpen && (
+          <div className="md:hidden shrink-0 z-20 px-3 py-2 bg-[#080e12]/95 border-b border-emerald-950/70">
+            <GlobalStudioSearch
+              variant="hero"
+              includeAdmin={showAdminTab}
+              onSelectEntry={(entry) => {
+                setMobileSearchOpen(false);
+                handleGlobalSearchSelect(entry);
+              }}
+            />
+          </div>
+        )}
+
         {/* Category Sub-Navigation Bar */}
         {activeCategory.items.length > 1 && (
-          <div className="shrink-0 bg-[#091015]/80 backdrop-blur-sm border-b border-emerald-950/60 px-4 sm:px-6 py-2">
-            <div className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto">
+          <div className="shrink-0 bg-[#091015] border-b border-emerald-950/60 px-2.5 sm:px-6 py-1.5 sm:py-2">
+            <div className="max-w-7xl mx-auto flex items-center gap-1.5 overflow-x-auto no-scrollbar">
               {activeCategory.items.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
@@ -1823,7 +2039,7 @@ const StudioShell: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => selectTabWithCategory(item.id)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    className={`tap-smooth inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-xs font-semibold whitespace-nowrap shrink-0 ${
                       active
                         ? 'bg-emerald-500 text-slate-950'
                         : 'bg-[#0d161c]/90 border border-slate-800 text-slate-300 hover:text-white hover:border-slate-700'
@@ -1847,7 +2063,7 @@ const StudioShell: React.FC = () => {
           </div>
         )}
 
-        <main className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 py-4">
+        <main className="flex-1 min-h-0 smooth-scroll px-2.5 sm:px-6 py-3 sm:py-4">
           <div className="max-w-7xl w-full mx-auto">
           {loading ? (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -1857,6 +2073,36 @@ const StudioShell: React.FC = () => {
                   className="h-64 rounded-xl bg-[#0c1419]/85 border border-slate-800 animate-pulse"
                 />
               ))}
+            </div>
+          ) : isOfflineMode && OFFLINE_ONLY_GUARDED_TABS.has(activeTab) ? (
+            <div className="rounded-2xl bg-[#0b131c] border border-amber-500/45 p-6 sm:p-10 text-center space-y-4 my-4">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/40 flex items-center justify-center mx-auto">
+                <WifiOff className="w-6 h-6 text-amber-400" />
+              </div>
+              <div className="space-y-1.5">
+                <h2 className="font-display text-xl font-bold text-white">
+                  {currentNavLabel} Needs Online Mode
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-400 max-w-md mx-auto">
+                  You are currently running in <strong className="text-amber-300">Offline Mode</strong> (no internet required). Connect to Online Mode for live chat, streams, community uploads &amp; multiplayer servers — or keep creating offline!
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={enterOnlineMode}
+                  className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold transition-colors"
+                >
+                  Switch to Online Mode
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPortalMode('select')}
+                  className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-semibold transition-colors"
+                >
+                  Open Hub Selector (All 4 Hubs)
+                </button>
+              </div>
             </div>
           ) : (
             <>
@@ -2010,10 +2256,12 @@ const StudioShell: React.FC = () => {
                 />
               )}
 
-              {activeTab === 'auto-texture-gen' && (
+              {(activeTab === 'auto-texture-gen' || activeTab === 'voxel-animator') && (
                 <SpecialFeaturesSection
                   ranks={ranks}
                   textureGenApplications={textureGenApplications}
+                  initialMode={activeTab === 'voxel-animator' ? 'animator' : 'texture-gen'}
+                  onOpenStandalone={(mode) => onLaunchSpecialStandalone(mode)}
                   onTextureGenApplied={(texApp) =>
                     setTextureGenApplications((prev) =>
                       prev.some((a) => a.id === texApp.id) ? prev : [texApp, ...prev]
@@ -2160,6 +2408,7 @@ const StudioShell: React.FC = () => {
                   textureGenApplications={textureGenApplications}
                   members={members}
                   ranks={ranks}
+                  savedAnimations={savedAnimations}
                   onPackModerated={(pk) =>
                     setPacks((prev) => prev.map((p) => (p.id === pk.id ? pk : p)))
                   }
@@ -2211,6 +2460,24 @@ const StudioShell: React.FC = () => {
                     );
                   }}
                   onMemberUpdated={handleMemberUpdated}
+                  onAnimationDeleted={(animId) =>
+                    setSavedAnimations((prev) => prev.filter((a) => a.id !== animId))
+                  }
+                  onOpenAnimationInStudio={(anim) => {
+                    try {
+                      window.sessionStorage.setItem(
+                        'zayro_load_anim_project',
+                        JSON.stringify({
+                          id: anim.id,
+                          title: anim.title,
+                          projectJson: anim.projectJson,
+                        })
+                      );
+                    } catch {
+                      // ignore storage quota
+                    }
+                    onLaunchSpecialStandalone('animator');
+                  }}
                   onOpenPlayerProfile={(uid) => setInspectedPlayerId(uid)}
                 />
               )}
@@ -2218,40 +2485,40 @@ const StudioShell: React.FC = () => {
           )}
           </div>
         </main>
+
+        {/* Mobile Bottom Category Navigation — docked inside the 9:16 frame */}
+        <nav className="lg:hidden shrink-0 h-14 bg-[#080e12]/95 border-t border-emerald-950/75 z-20 flex items-stretch px-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('hub')}
+            className={`tap-smooth flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold px-1 ${
+              activeTab === 'hub' ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Home className="w-4 h-4 shrink-0" />
+            <span className="truncate max-w-[68px]">Index</span>
+          </button>
+          {navCategories.map((cat) => {
+            const CatIcon = cat.icon;
+            const active = activeCategory.id === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => handleMobileCategoryClick(cat)}
+                className={`tap-smooth flex-1 min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold px-1 ${
+                  active ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <CatIcon className="w-4 h-4 shrink-0" />
+                <span className="truncate max-w-[68px]">{cat.shortLabel}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
       </div>
     </div>
-
-      {/* Mobile Bottom Category Navigation */}
-      <nav className="lg:hidden fixed bottom-0 inset-x-0 h-14 bg-[#080e12]/95 backdrop-blur-md border-t border-emerald-950/70 z-30 flex items-center px-1">
-        <button
-          type="button"
-          onClick={() => setActiveTab('hub')}
-          className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors px-1 ${
-            activeTab === 'hub' ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Home className="w-4 h-4 shrink-0" />
-          <span className="truncate max-w-[72px]">Index</span>
-        </button>
-        {navCategories.map((cat) => {
-          const CatIcon = cat.icon;
-          const active = activeCategory.id === cat.id;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => handleMobileCategoryClick(cat)}
-              className={`flex-1 flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors px-1 ${
-                active ? 'text-emerald-400' : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <CatIcon className="w-4 h-4 shrink-0" />
-              <span className="truncate max-w-[72px]">{cat.shortLabel}</span>
-            </button>
-          );
-        })}
-      </nav>
 
       {/* Trophy Unlocked Toast */}
       {recentTrophy && (
@@ -2516,7 +2783,10 @@ const StudioShell: React.FC = () => {
         <PortalSelectorOverlay
           userName={studioUser.name}
           isOwner={Boolean(studioUser.isOwner) || studioUser.username.toLowerCase() === 'zayrobangladeshyt'}
+          isOfflineMode={isOfflineMode}
+          onSwitchConnectionMode={() => (isOfflineMode ? enterOnlineMode() : enterOfflineMode())}
           onSelectPortal={handleEnterPortal}
+          onSearchNavigate={handleGlobalSearchSelect}
         />
       )}
     </LiveStreamProvider>
@@ -2524,20 +2794,72 @@ const StudioShell: React.FC = () => {
 };
 
 export default function App() {
+  const [standaloneTool, setStandaloneTool] = useState<StandaloneSpecialTool | null>(() =>
+    getInitialStandaloneToolFromUrl()
+  );
+
   useEffect(() => {
     applyStudioBackground(getSavedBackgroundId(), false);
   }, []);
 
+  const syncStandaloneUrl = useCallback((tool: StandaloneSpecialTool | null) => {
+    if (typeof window === 'undefined') return;
+    try {
+      const url = new URL(window.location.href);
+      if (tool) {
+        url.searchParams.set('mode', 'special');
+        url.searchParams.set('tool', tool);
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.delete('mode');
+        url.searchParams.delete('tool');
+        if (
+          url.searchParams.get('tab') === 'voxel-animator' ||
+          url.searchParams.get('tab') === 'ai-animator' ||
+          url.searchParams.get('tab') === 'auto-texture-gen' ||
+          url.searchParams.get('tab') === '2d-to-3d' ||
+          url.searchParams.get('tab') === 'skin-converter'
+        ) {
+          url.searchParams.set('tab', 'hub');
+        }
+      }
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    } catch {
+      // ignore history update failure
+    }
+  }, []);
+
+  const launchSpecialStandalone = useCallback(
+    (tool: StandaloneSpecialTool) => {
+      setStandaloneTool(tool);
+      syncStandaloneUrl(tool);
+    },
+    [syncStandaloneUrl]
+  );
+
+  const exitSpecialStandalone = useCallback(() => {
+    setStandaloneTool(null);
+    syncStandaloneUrl(null);
+  }, [syncStandaloneUrl]);
+
   return (
     <ErrorBoundary>
       <AuthProvider>
-        <FaceCamProvider>
-          <ScreenRecorderProvider>
-            <BackgroundMusicProvider>
-              <StudioShell />
-            </BackgroundMusicProvider>
-          </ScreenRecorderProvider>
-        </FaceCamProvider>
+        {standaloneTool ? (
+          <StandaloneSpecialStudio
+            mode={standaloneTool}
+            onChangeMode={launchSpecialStandalone}
+            onReturnToZayro={exitSpecialStandalone}
+          />
+        ) : (
+          <FaceCamProvider>
+            <ScreenRecorderProvider>
+              <BackgroundMusicProvider>
+                <StudioShell onLaunchSpecialStandalone={launchSpecialStandalone} />
+              </BackgroundMusicProvider>
+            </ScreenRecorderProvider>
+          </FaceCamProvider>
+        )}
       </AuthProvider>
     </ErrorBoundary>
   );

@@ -45,7 +45,7 @@ export const ScreenRecorderSection: React.FC<ScreenRecorderSectionProps> = ({
   onPostCreated,
   onOpenPostsTab,
 }) => {
-  const { studioUser, permissions, token, authFetch, recordCreatorContribution } = useAuth();
+  const { studioUser, permissions, token, authFetch, recordCreatorContribution, isOfflineMode } = useAuth();
   const {
     status,
     micEnabled,
@@ -178,6 +178,10 @@ export const ScreenRecorderSection: React.FC<ScreenRecorderSectionProps> = ({
   const handlePublishToPosts = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!recordedBlob || uploading || onCooldown) return;
+    if (isOfflineMode) {
+      setUploadError('Publishing to Community Posts requires Online Mode. Click Download Clip to save locally!');
+      return;
+    }
     if (recordedBlob.size > 60 * 1024 * 1024) {
       setUploadError('Clip exceeds 60 MB limit for instant post upload. Download it or record a shorter clip.');
       return;

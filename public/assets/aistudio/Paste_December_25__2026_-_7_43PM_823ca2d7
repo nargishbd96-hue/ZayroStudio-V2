@@ -1,0 +1,722 @@
+import io
+import json
+import math
+import os
+import struct
+from pathlib import Path
+from PIL import Image
+
+# ================================================================
+# শুধু এই ২টা ফোল্ডারের পাথ তোমার পিসি অনুযায়ী ঠিক করো:
+# ================================================================
+INPUT_DIR = r"textures"       # তোমার সব .png ফাইল যেখানে আছে
+OUTPUT_DIR = r"output_models" # যেখানে .glb মডেলগুলো সেভ হবে
+# ================================================================
+
+# এক্সট্রুডেড সাইড রিমের জন্য সর্বোচ্চ গ্রিড সাইজ (128 = সুপার শার্প, ব্রাউজারে ফাস্ট!)
+# (সামনে-পেছনের টেক্সচার সবসময় অরিজিনাল ফুল রেজল্যুশনেই এমবেড হবে)
+MAX_RIM_RES = 128
+ALPHA_THRESHOLD = 128
+
+
+def _color_variants():
+    return [
+        ("Black", "black"),
+        ("Blue", "blue"),
+        ("Brown", "brown"),
+        ("Cyan", "cyan"),
+        ("Gray", "gray"),
+        ("Green", "green"),
+        ("Light Blue", "light_blue"),
+        ("Light Gray", "light_gray"),
+        ("Lime", "lime"),
+        ("Magenta", "magenta"),
+        ("Orange", "orange"),
+        ("Pink", "pink"),
+        ("Purple", "purple"),
+        ("Red", "red"),
+        ("White", "white"),
+        ("Yellow", "yellow"),
+    ]
+
+
+def build_allowlist():
+    """
+    প্রতিটি এন্ট্রি: (exact_glb_name, [primary_png, fallback_png, ...], model_type)
+    - কোনো Fruits নেই
+    - কোনো Sword / Pickaxe / Axe / Tool / Bow / Arrow / Potion / Fish নেই
+    - শুধু আগের অনুমোদিত সেকশন ২–১৯ এর exact .glb নামগুলোই আছে।
+    """
+    items = []
+
+    # 2. MEAT, ANIMAL/MOB DROPS, EGG & DAIRY (36)
+    items += [
+        ("Raw Beef.glb", ["raw_beef.png"], "extrude"),
+        ("Steak.glb", ["steak.png"], "extrude"),
+        ("Raw Porkchop.glb", ["raw_porkchop.png"], "extrude"),
+        ("Cooked Porkchop.glb", ["cooked_porkchop.png"], "extrude"),
+        ("Raw Mutton.glb", ["raw_mutton.png"], "extrude"),
+        ("Cooked Mutton.glb", ["cooked_mutton.png"], "extrude"),
+        ("Raw Venison.glb", ["raw_venison.png"], "extrude"),
+        ("Cooked Venison.glb", ["cooked_venison.png"], "extrude"),
+        ("chicken.glb", ["chicken.png"], "extrude"),
+        ("john_beef.glb", ["john_beef.png"], "extrude"),
+        ("Fish Fillet.glb", ["fish_fillet.png"], "extrude"),
+        ("Meaty Bone.glb", ["meaty_bone.png"], "extrude"),
+        ("Rotten Flesh.glb", ["rotten_flesh.png"], "extrude"),
+        ("Rotten Brain.glb", ["rotten_brain.png"], "extrude"),
+        ("Beef Stew.glb", ["beef_stew.png"], "extrude"),
+        ("Roast Dinner.glb", ["roast_dinner.png"], "extrude"),
+        ("Fish N Chips.glb", ["fish_n_chips.png"], "extrude"),
+        ("sushi.glb", ["sushi.png"], "extrude"),
+        ("egg.glb", ["egg.png"], "extrude"),
+        ("omelette.glb", ["omelette.png"], "extrude"),
+        ("Cow's Milk.glb", ["cows_milk.png"], "extrude"),
+        ("Sheep's Milk.glb", ["sheeps_milk.png"], "extrude"),
+        ("Cheese.glb", ["cheese.png"], "extrude"),
+        ("Yoghurt Pot.glb", ["yoghurt_pot.png"], "extrude"),
+        ("Bone.glb", ["bone.png"], "extrude"),
+        ("Bone Meal.glb", ["bone_meal.png"], "extrude"),
+        ("Bone Antlers.glb", ["bone_antlers_icon.png"], "extrude"),
+        ("bone_antlers_model.glb", ["bone_antlers_icon.png"], "extrude"),
+        ("Gold Antlers.glb", ["gold_antlers_icon.png"], "extrude"),
+        ("gold_antlers_model.glb", ["gold_antlers_icon.png"], "extrude"),
+        ("Fur.glb", ["fur.png"], "extrude"),
+        ("Fur Chestplate.glb", ["fur_chestplate.png"], "extrude"),
+        ("Leather.glb", ["leather.png"], "extrude"),
+        ("Poop.glb", ["poop.png"], "extrude"),
+        ("Golem Eye.glb", ["golem_eye.png"], "extrude"),
+        ("Knight Heart.glb", ["knight_heart.png"], "extrude"),
+    ]
+
+    # 3. VEGETABLES, MUSHROOMS, SOUPS & COOKED DISHES (35)
+    items += [
+        ("Beetroot.glb", ["beetroot.png"], "extrude"),
+        ("Carrot.glb", ["carrot.png"], "extrude"),
+        ("Chili Pepper.glb", ["chili_pepper.png"], "extrude"),
+        ("Corn.glb", ["corn.png"], "extrude"),
+        ("lettuce.glb", ["lettuce.png"], "extrude"),
+        ("onion.glb", ["onion.png"], "extrude"),
+        ("Raw Potato.glb", ["raw_potato.png"], "extrude"),
+        ("Baked Potato.glb", ["baked_potato.png"], "extrude"),
+        ("Red Cabbage.glb", ["red_cabbage.png"], "extrude"),
+        ("Rice.glb", ["rice.png"], "extrude"),
+        ("tomato.glb", ["tomato.png"], "extrude"),
+        ("Wheat.glb", ["wheat.png"], "extrude"),
+        ("Oats.glb", ["oats.png"], "extrude"),
+        ("Acorn.glb", ["acorn.png"], "extrude"),
+        ("Acorn Jelly.glb", ["acorn_jelly.png"], "extrude"),
+        ("Truffle.glb", ["truffle.png"], "extrude"),
+        ("Truffle Oil.glb", ["truffle_oil.png"], "extrude"),
+        ("Brown Mushroom.glb", ["brown_mushroom.png"], "cross"),
+        ("Red Mushroom.glb", ["red_mushroom.png"], "cross"),
+        ("Fat Brown Mushroom.glb", ["fatBrownMushroom.png"], "cross"),
+        ("Fat Red Mushroom.glb", ["fatRedMushroom.png"], "cross"),
+        ("glowing_mushroom.glb", ["glowing_mushroom.png"], "cross"),
+        ("glowing_mushroom_wall.glb", ["glowing_mushroom.png"], "torch_wall"),
+        ("Mushroom Soup.glb", ["mushroom_soup.png"], "extrude"),
+        ("Vegetable Soup.glb", ["veg_soup.png"], "extrude"),
+        ("Porridge.glb", ["porridge.png"], "extrude"),
+        ("Bowl.glb", ["bowl.png"], "extrude"),
+        ("Bowl of Rice.glb", ["bowl_of_rice.png"], "extrude"),
+        ("Bread.glb", ["bread.png"], "extrude"),
+        ("Cornbread.glb", ["cornbread.png"], "extrude"),
+        ("coleslaw.glb", ["coleslaw.png"], "extrude"),
+        ("Fried Rice.glb", ["fried_rice.png"], "extrude"),
+        ("Pumpkin Pie.glb", ["pumpkin_pie.png"], "extrude"),
+        ("salad.glb", ["salad.png"], "extrude"),
+        ("Stuffed Pepper.glb", ["stuffed_pepper.png"], "extrude"),
+    ]
+
+    # 4. SEEDS, COTTON & CHILI STAGE MODELS (26)
+    items += [
+        ("Banana Seeds.glb", ["banana_seeds.png"], "extrude"),
+        ("Beetroot Seeds.glb", ["beetroot_seeds.png"], "extrude"),
+        ("Carrot Seeds.glb", ["carrot_seeds.png"], "extrude"),
+        ("Chili Pepper Seeds.glb", ["chili_pepper_seeds.png"], "extrude"),
+        ("Corn Seeds.glb", ["corn_seeds.png"], "extrude"),
+        ("Cotton Seeds.glb", ["cotton_seeds.png"], "extrude"),
+        ("Cotton.glb", ["cotton.png"], "extrude"),
+        ("Melon Seeds.glb", ["melon_seeds.png"], "extrude"),
+        ("Potato Seeds.glb", ["potato_seeds.png"], "extrude"),
+        ("Pumpkin Seeds.glb", ["pumpkin_seeds.png"], "extrude"),
+        ("Rice Seeds.glb", ["rice_seeds.png"], "extrude"),
+        ("Watermelon Seeds.glb", ["watermelon_seeds.png"], "extrude"),
+        ("Wheat Seeds.glb", ["wheat_seeds.png"], "extrude"),
+    ]
+    for s in range(6):
+        items.append((
+            f"chili_pepper_stage{s}_model.glb",
+            [f"chili_pepper_stage{s}.png", "chili_pepper.png", "chili_pepper_seeds.png"],
+            "cross",
+        ))
+        items.append((
+            f"chili_pepper_stage{s}_lava_model.glb",
+            [f"chili_pepper_stage{s}_lava.png", f"chili_pepper_stage{s}.png", "chili_pepper.png"],
+            "cross",
+        ))
+    items.append((
+        "chili_pepper_stage6_lava_model.glb",
+        ["chili_pepper_stage6_lava.png", "chili_pepper_stage6.png", "chili_pepper.png"],
+        "cross",
+    ))
+
+    # 5. SAPLINGS (12)
+    for wood in [
+        "Aspen", "Cedar", "Cherry", "Elm", "Jungle", "Mango",
+        "Maple", "Palm", "Pear", "Pine", "Plum", "Spectral",
+    ]:
+        items.append((f"{wood} Sapling.glb", [f"{wood.lower()}_sapling.png"], "cross"))
+
+    # 6. MINERALS & MOONSTONE ORB (18)
+    items += [
+        ("Coal.glb", ["coal.png"], "extrude"),
+        ("Raw Iron.glb", ["raw_iron.png"], "extrude"),
+        ("Iron Bar.glb", ["iron_ingot.png"], "extrude"),
+        ("Iron Fragment.glb", ["iron_fragment.png"], "extrude"),
+        ("Iron Trophy.glb", ["iron_trophy.png"], "extrude"),
+        ("Raw Gold.glb", ["raw_gold.png"], "extrude"),
+        ("Gold Bar.glb", ["gold_ingot.png"], "extrude"),
+        ("Gold Fragment.glb", ["gold_fragment.png"], "extrude"),
+        ("Gold Coin.glb", ["gold_coin.png"], "extrude"),
+        ("Gold Trophy.glb", ["gold_trophy.png"], "extrude"),
+        ("Diamond.glb", ["diamond.png"], "extrude"),
+        ("Diamond Fragment.glb", ["diamond_fragment.png"], "extrude"),
+        ("Diamond Trophy.glb", ["diamond_trophy.png"], "extrude"),
+        ("Moonstone.glb", ["moonstone.png"], "extrude"),
+        ("Moonstone Fragment.glb", ["moonstone_fragment.png"], "extrude"),
+        ("Moonstone Orb.glb", ["moonstone_orb.png"], "extrude"),
+        ("Moonstone Trophy.glb", ["moonstone_trophy.png"], "extrude"),
+        ("crystal.glb", ["crystal.png"], "extrude"),
+    ]
+
+    # 7. GRASSES (NON-BLOCK), FERNS, VINES & FLOWERS (23)
+    items += [
+        ("Grass.glb", ["tallgrass.png"], "cross"),
+        ("Tall Grass.glb", ["tall_grass_bottom.png", "tallgrass.png"], "cross"),
+        ("Jungle Tall Grass.glb", ["jungle_tall_grass_bottom.png", "tallgrass.png"], "cross"),
+        ("Pine Grass.glb", ["pine_grass.png"], "cross"),
+        ("Spectral Grass.glb", ["spectral_grass.png"], "cross"),
+        ("Pine Fern.glb", ["pine_fern.png"], "cross"),
+        ("Autumn Fern.glb", ["autumn_fern.png"], "cross"),
+        ("Vines.glb", ["vine.png", "vine_coloured.png"], "cross"),
+        ("Allium.glb", ["allium.png"], "cross"),
+        ("Azure Bluet.glb", ["azure_bluet.png"], "cross"),
+        ("Bluebell.glb", ["bluebell.png", "blue_orchid.png"], "cross"),
+        ("Daisy.glb", ["oxeye_daisy.png"], "cross"),
+        ("Dandelion.glb", ["dandelion.png"], "cross"),
+        ("Forget-me-not.glb", ["forget_me_not.png", "cornflower.png"], "cross"),
+        ("Lily of the Valley.glb", ["lily_of_the_valley.png"], "cross"),
+        ("Orange Tulip.glb", ["orange_tulip.png"], "cross"),
+        ("Pink Tulip.glb", ["pink_tulip.png"], "cross"),
+        ("Poppy.glb", ["poppy.png"], "cross"),
+        ("Red Tulip.glb", ["red_tulip.png"], "cross"),
+        ("Shadow Rose.glb", ["shadow_rose.png"], "cross"),
+        ("Shadowthorn Rose.glb", ["shadowthorn_rose.png", "shadow_rose.png"], "cross"),
+        ("White Tulip.glb", ["white_tulip.png"], "cross"),
+        ("Wither Rose.glb", ["wither_rose.png"], "cross"),
+    ]
+
+    # 8. TORCHES — FLOOR, LOWERCASE & WALL (50)
+    items.append(("Torch.glb", ["torch.png"], "extrude"))
+    items.append(("torch_wall.glb", ["torch.png"], "torch_wall"))
+    for cname, cfile in _color_variants():
+        items.append((f"{cname} Torch.glb", [f"torch_{cfile}.png"], "extrude"))
+        items.append((f"torch_{cfile}.glb", [f"torch_{cfile}.png"], "extrude"))
+        items.append((f"torch_wall_{cfile}.glb", [f"torch_{cfile}.png"], "torch_wall"))
+
+    # 9. WORK BENCHES / TABLES (8)
+    items += [
+        ("Alchemy Table.glb", ["alchemy_table.png", "potion_table.png"], "table"),
+        ("Potion Table.glb", ["potion_table.png"], "table"),
+        ("Salvaging Table.glb", ["salvaging_table.png"], "table"),
+        ("Wood Enchanting Table.glb", ["wood_enchanting_table.png"], "table"),
+        ("Stone Enchanting Table.glb", ["stone_enchanting_table.png"], "table"),
+        ("Iron Enchanting Table.glb", ["iron_enchanting_table.png"], "table"),
+        ("Gold Enchanting Table.glb", ["gold_enchanting_table.png"], "table"),
+        ("Diamond Enchanting Table.glb", ["diamond_enchanting_table.png"], "table"),
+    ]
+
+    # 10. DOORS & DOOR TOPS (24)
+    for wood in [
+        "Aspen", "Cedar", "Cherry", "Elm", "Jungle", "Mango",
+        "Maple", "Palm", "Pear", "Pine", "Plum", "Spectral",
+    ]:
+        wl = wood.lower()
+        items.append((f"{wood} Door.glb", [f"{wl}_door_bottom.png", f"{wl}_door.png"], "door"))
+        items.append((f"_{wood} Door Top.glb", [f"{wl}_door_top.png", f"{wl}_door.png"], "door"))
+
+    # 11. TRAPDOORS (15)
+    for td in [
+        "Aspen", "Cedar", "Cherry", "Crimson", "Elm", "Iron", "Jungle", "Mango",
+        "Maple", "Palm", "Pear", "Pine", "Plum", "Spectral", "Warped",
+    ]:
+        items.append((f"{td} Trapdoor.glb", [f"{td.lower()}_trapdoor.png"], "trapdoor"))
+
+    # 12. NET & COBWEB (2)
+    items += [
+        ("Net.glb", ["net.png"], "extrude"),
+        ("Cobweb.glb", ["cobweb.png"], "cross"),
+    ]
+
+    # 13. SPIKES & TIMED SPIKE BOMB (17)
+    for tier in ["Wood", "Stone", "Iron", "Gold", "Diamond", "Kill"]:
+        tl = tier.lower()
+        items.append((f"{tier} Spikes.glb", [f"spikes_{tl}.png"], "cross"))
+        items.append((f"Spikes_{tier}.glb", [f"spikes_{tl}.png"], "cross"))
+    items += [
+        ("Timed Spike Bomb.glb", ["timed_spike_bomb.png"], "extrude"),
+        ("Timed Spike Bomb Block.glb", ["timed_spike_bomb.png"], "box"),
+        ("Timed Spike Bombmetacharging2.glb", ["timed_spike_bomb_charging_2.png"], "extrude"),
+        ("Timed Spike Bombmetacharging3.glb", ["timed_spike_bomb_charging_3.png"], "extrude"),
+        ("Timed Spike Bombmetacharging4.glb", ["timed_spike_bomb_charging_4.png"], "extrude"),
+    ]
+
+    # 14. BEDS, STRONGBEDS & HEAD PARTS (66)
+    items.append(("Leaf Bed.glb", ["leaf_bed.png"], "bed"))
+    for cname, cfile in _color_variants():
+        items.append((f"{cname} Bed.glb", [f"{cfile}_bed.png"], "bed"))
+        items.append((f"_{cname} Bed Head.glb", [f"{cfile}_bed.png"], "bed"))
+        items.append((f"{cname} Strongbed.glb", [f"{cfile}_strongbed.png"], "bed"))
+        items.append((f"_{cname} Strongbed Head.glb", [f"{cfile}_strongbed.png"], "bed"))
+    items.append(("Puple Strongbed.glb", ["purple_strongbed.png"], "bed"))
+
+    # 15. BOATS (4)
+    items += [
+        ("Boat.glb", ["oak_boat.png"], "extrude"),
+        ("Boat Item.glb", ["oak_boat.png"], "extrude"),
+        ("Obsidian Boat.glb", ["obsidian_boat.png"], "extrude"),
+        ("Obsidian Boat Item.glb", ["obsidian_boat.png"], "extrude"),
+    ]
+
+    # 16. BUCKETS (3)
+    items += [
+        ("Bucket.glb", ["bucket.png"], "extrude"),
+        ("Water Bucket.glb", ["water_bucket.png"], "extrude"),
+        ("Lava Bucket.glb", ["lava_bucket.png"], "extrude"),
+    ]
+
+    # 17. HANG GLIDERS (9)
+    items += [
+        ("Hang Glider.glb", ["hang_glider.png"], "extrude"),
+        ("Wood Hang Glider.glb", ["hang_glider.png"], "extrude"),
+        ("Wood Hang Glider Item.glb", ["hang_glider.png"], "extrude"),
+        ("Iron Hang Glider.glb", ["hang_glider_iron.png"], "extrude"),
+        ("Iron Hang Glider Item.glb", ["hang_glider_iron.png"], "extrude"),
+        ("Gold Hang Glider.glb", ["hang_glider_gold.png"], "extrude"),
+        ("Gold Hang Glider Item.glb", ["hang_glider_gold.png"], "extrude"),
+        ("Diamond Hang Glider.glb", ["hang_glider_diamond.png"], "extrude"),
+        ("Diamond Hang Glider Item.glb", ["hang_glider_diamond.png"], "extrude"),
+    ]
+
+    # 18. FIREBALL & ICEBALL (2)
+    items += [
+        ("Fireball.glb", ["fireball.png"], "extrude"),
+        ("Iceball.glb", ["iceball.png"], "extrude"),
+    ]
+
+    # 19. GUNS, LAUNCHERS, AMMO & PAINTBALL GUNS (74)
+    items += [
+        ("AK-47.glb", ["AK-47.png"], "extrude"),
+        ("AWP.glb", ["AWP.png"], "extrude"),
+        ("Block-19.glb", ["Block-19.png"], "extrude"),
+        ("Deagle.glb", ["Deagle.png"], "extrude"),
+        ("DMR.glb", ["DMR.png"], "extrude"),
+        ("Double Barrel.glb", ["Double-barreled.png"], "extrude"),
+        ("FMR.glb", ["FMR.png"], "extrude"),
+        ("GPMG.glb", ["GPMG.png"], "extrude"),
+        ("Grenade Launcher.glb", ["grenade_launcher.png"], "extrude"),
+        ("M16.glb", ["M16.png"], "extrude"),
+        ("M1911.glb", ["M1911.png"], "extrude"),
+        ("Mini Izu.glb", ["Mini Izu.png"], "extrude"),
+        ("Minigun.glb", ["Minigun.png"], "extrude"),
+        ("MP40.glb", ["MP40.png"], "extrude"),
+        ("Obby RPG.glb", ["obby_rpg.png", "rpg.png"], "extrude"),
+        ("One Shot Pistol.glb", ["one_shot_pistol.png", "Deagle.png"], "extrude"),
+        ("RPG.glb", ["rpg.png"], "extrude"),
+        ("SKAR.glb", ["SKAR.png"], "extrude"),
+        ("Striker-12.glb", ["Striker-12.png"], "extrude"),
+        ("Super RPG.glb", ["super_rpg.png"], "extrude"),
+        ("TAR-21.glb", ["TAR-21.png"], "extrude"),
+        ("VSR.glb", ["VSR.png"], "extrude"),
+        ("Winchester.glb", ["winchester.png", "Double-barreled.png"], "extrude"),
+        ("Ammo.glb", ["ammo.png"], "extrude"),
+        ("Bullet.glb", ["ammo.png"], "extrude"),
+        ("Rocket.glb", ["rocket.png"], "extrude"),
+    ]
+    for cname, cfile in _color_variants():
+        items.append((f"{cname} Paintball Gun.glb", [f"{cfile}_paintball_gun.png"], "extrude"))
+        items.append((f"{cname} Heavy Paintball Gun.glb", [f"{cfile}_heavy_paintball_gun.png"], "extrude"))
+        items.append((f"{cname} Paintball.glb", [f"{cfile}_paintball.png"], "extrude"))
+
+    return items
+
+
+# ================================================================
+# MESH BUILDERS (CCW OUTWARD NORMALS, Y-UP)
+# ================================================================
+class MeshBuilder:
+    def __init__(self):
+        self.pos = []
+        self.norm = []
+        self.uv = []
+        self.idx = []
+
+    def add_quad(self, p0, p1, p2, p3, n, u0, u1, u2, u3):
+        base = len(self.pos)
+        self.pos.extend([p0, p1, p2, p3])
+        self.norm.extend([n, n, n, n])
+        self.uv.extend([u0, u1, u2, u3])
+        self.idx.extend([base, base + 1, base + 2, base, base + 2, base + 3])
+
+    def tilt_x(self, angle_deg, pivot=(0.0, 0.25, 0.0)):
+        a = math.radians(angle_deg)
+        ca, sa = math.cos(a), math.sin(a)
+        px, py, pz = pivot
+        new_pos = []
+        for x, y, z in self.pos:
+            dy, dz = y - py, z - pz
+            new_pos.append((x, py + dy * ca - dz * sa, pz + dy * sa + dz * ca))
+        new_norm = []
+        for nx, ny, nz in self.norm:
+            new_norm.append((nx, ny * ca - nz * sa, ny * sa + nz * ca))
+        self.pos = new_pos
+        self.norm = new_norm
+
+
+def make_box(sx, sy, sz, y_base=0.0):
+    mb = MeshBuilder()
+    hx, hz = sx / 2.0, sz / 2.0
+    y0, y1 = y_base, y_base + sy
+    uvs = ((0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0))
+    # +Z front
+    mb.add_quad((-hx, y0, hz), (hx, y0, hz), (hx, y1, hz), (-hx, y1, hz), (0, 0, 1), *uvs)
+    # -Z back
+    mb.add_quad((hx, y0, -hz), (-hx, y0, -hz), (-hx, y1, -hz), (hx, y1, -hz), (0, 0, -1), *uvs)
+    # -X left
+    mb.add_quad((-hx, y0, -hz), (-hx, y0, hz), (-hx, y1, hz), (-hx, y1, -hz), (-1, 0, 0), *uvs)
+    # +X right
+    mb.add_quad((hx, y0, hz), (hx, y0, -hz), (hx, y1, -hz), (hx, y1, hz), (1, 0, 0), *uvs)
+    # +Y top
+    mb.add_quad((-hx, y1, hz), (hx, y1, hz), (hx, y1, -hz), (-hx, y1, -hz), (0, 1, 0), *uvs)
+    # -Y bottom
+    mb.add_quad((-hx, y0, -hz), (hx, y0, -hz), (hx, y0, hz), (-hx, y0, hz), (0, -1, 0), *uvs)
+    return mb
+
+
+def make_cross():
+    mb = MeshBuilder()
+    d = 0.5 / math.sqrt(2.0)  # মোট প্রস্থ ~1.0
+    n1 = (0.7071068, 0.0, 0.7071068)
+    n2 = (-0.7071068, 0.0, 0.7071068)
+    uvs = ((0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0))
+    mb.add_quad((-d, 0.0, -d), (d, 0.0, d), (d, 1.0, d), (-d, 1.0, -d), n1, *uvs)
+    mb.add_quad((d, 0.0, -d), (-d, 0.0, d), (-d, 1.0, d), (d, 1.0, -d), n2, *uvs)
+    return mb
+
+
+def make_extruded_item(img_rgba, thickness=0.0625, tilt_wall=False):
+    """
+    Minecraft-স্টাইল 3D এক্সট্রুডেড আইটেম:
+    - সামনে-পেছনে ফুল রেজল্যুশন শার্প PNG (alpha MASK)
+    - চারপাশে শুধু এক্সপোজড আউটার পিক্সেলগুলোর 3D সাইড রিম
+    """
+    w, h = img_rgba.size
+    aspect = w / float(h) if h > 0 else 1.0
+    hx = aspect / 2.0
+    hz = thickness / 2.0
+
+    mb = MeshBuilder()
+    # সামনে (+Z) ও পেছনে (-Z) ফুল-রেজল্যুশন কোয়াড
+    mb.add_quad(
+        (-hx, 0.0, hz), (hx, 0.0, hz), (hx, 1.0, hz), (-hx, 1.0, hz),
+        (0, 0, 1), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0),
+    )
+    mb.add_quad(
+        (hx, 0.0, -hz), (-hx, 0.0, -hz), (-hx, 1.0, -hz), (hx, 1.0, -hz),
+        (0, 0, -1), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0),
+    )
+
+    # রিম জেনারেট করতে প্রয়োজনে ডাউনস্যাম্পল (MAX_RIM_RES পর্যন্ত)
+    if max(w, h) > MAX_RIM_RES:
+        scale = MAX_RIM_RES / float(max(w, h))
+        rw = max(1, int(round(w * scale)))
+        rh = max(1, int(round(h * scale)))
+        rim_img = img_rgba.resize((rw, rh), Image.NEAREST)
+    else:
+        rw, rh = w, h
+        rim_img = img_rgba
+
+    px = rim_img.load()
+
+    def solid(x, y):
+        if x < 0 or y < 0 or x >= rw or y >= rh:
+            return False
+        return px[x, y][3] >= ALPHA_THRESHOLD
+
+    for y in range(rh):
+        y_top = 1.0 - (y / float(rh))
+        y_bot = 1.0 - ((y + 1) / float(rh))
+        vc = (y + 0.5) / float(rh)
+        for x in range(rw):
+            if not solid(x, y):
+                continue
+            x0 = -hx + (x / float(rw)) * aspect
+            x1 = -hx + ((x + 1) / float(rw)) * aspect
+            uc = (x + 0.5) / float(rw)
+            cuv = (uc, vc)
+
+            # বাম (-X)
+            if not solid(x - 1, y):
+                mb.add_quad(
+                    (x0, y_bot, -hz), (x0, y_bot, hz), (x0, y_top, hz), (x0, y_top, -hz),
+                    (-1, 0, 0), cuv, cuv, cuv, cuv,
+                )
+            # ডান (+X)
+            if not solid(x + 1, y):
+                mb.add_quad(
+                    (x1, y_bot, hz), (x1, y_bot, -hz), (x1, y_top, -hz), (x1, y_top, hz),
+                    (1, 0, 0), cuv, cuv, cuv, cuv,
+                )
+            # উপরে (+Y)
+            if not solid(x, y - 1):
+                mb.add_quad(
+                    (x0, y_top, hz), (x1, y_top, hz), (x1, y_top, -hz), (x0, y_top, -hz),
+                    (0, 1, 0), cuv, cuv, cuv, cuv,
+                )
+            # নিচে (-Y)
+            if not solid(x, y + 1):
+                mb.add_quad(
+                    (x0, y_bot, -hz), (x1, y_bot, -hz), (x1, y_bot, hz), (x0, y_bot, hz),
+                    (0, -1, 0), cuv, cuv, cuv, cuv,
+                )
+
+    if tilt_wall:
+        mb.tilt_x(22.5, pivot=(0.0, 0.25, 0.0))
+    return mb
+
+
+def has_transparency(img_rgba):
+    alpha_min, _ = img_rgba.getextrema()[3]
+    return alpha_min < 250
+
+
+# ================================================================
+# PURE-PYTHON glTF 2.0 BINARY (.glb) WRITER
+# ================================================================
+def _pad4(data: bytes, fill: bytes) -> bytes:
+    rem = len(data) % 4
+    return data if rem == 0 else data + fill * (4 - rem)
+
+
+def write_glb(out_path: Path, mb: MeshBuilder, png_bytes: bytes, use_alpha_mask: bool):
+    bin_buf = bytearray()
+    buffer_views = []
+
+    def append_bv(raw: bytes, target=None):
+        while len(bin_buf) % 4 != 0:
+            bin_buf.append(0)
+        offset = len(bin_buf)
+        bin_buf.extend(raw)
+        bv = {"buffer": 0, "byteOffset": offset, "byteLength": len(raw)}
+        if target is not None:
+            bv["target"] = target
+        buffer_views.append(bv)
+        return len(buffer_views) - 1
+
+    # Positions
+    pos_bytes = b"".join(struct.pack("<3f", *p) for p in mb.pos)
+    bv_pos = append_bv(pos_bytes, target=34962)
+    xs = [p[0] for p in mb.pos]
+    ys = [p[1] for p in mb.pos]
+    zs = [p[2] for p in mb.pos]
+
+    # Normals
+    norm_bytes = b"".join(struct.pack("<3f", *n) for n in mb.norm)
+    bv_norm = append_bv(norm_bytes, target=34962)
+
+    # UVs
+    uv_bytes = b"".join(struct.pack("<2f", *u) for u in mb.uv)
+    bv_uv = append_bv(uv_bytes, target=34962)
+
+    # Indices (uint32)
+    idx_bytes = struct.pack(f"<{len(mb.idx)}I", *mb.idx)
+    bv_idx = append_bv(idx_bytes, target=34963)
+
+    # Embedded PNG Image
+    bv_img = append_bv(png_bytes, target=None)
+
+    mat = {
+        "name": "Material",
+        "pbrMetallicRoughness": {
+            "baseColorTexture": {"index": 0},
+            "metallicFactor": 0.0,
+            "roughnessFactor": 0.85,
+        },
+        "doubleSided": True,
+    }
+    if use_alpha_mask:
+        mat["alphaMode"] = "MASK"
+        mat["alphaCutoff"] = 0.5
+
+    gltf = {
+        "asset": {"version": "2.0", "generator": "Bloxd Minecraft-Style GLB Generator"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{
+            "primitives": [{
+                "attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2},
+                "indices": 3,
+                "material": 0,
+            }]
+        }],
+        "materials": [mat],
+        "textures": [{"sampler": 0, "source": 0}],
+        "samplers": [{
+            "magFilter": 9728,  # NEAREST (ক্রিস্প 64/128 পিক্সেল!)
+            "minFilter": 9728,  # NEAREST
+            "wrapS": 33071,     # CLAMP_TO_EDGE
+            "wrapT": 33071,     # CLAMP_TO_EDGE
+        }],
+        "images": [{"bufferView": bv_img, "mimeType": "image/png"}],
+        "accessors": [
+            {
+                "bufferView": bv_pos,
+                "componentType": 5126,
+                "count": len(mb.pos),
+                "type": "VEC3",
+                "min": [min(xs), min(ys), min(zs)],
+                "max": [max(xs), max(ys), max(zs)],
+            },
+            {
+                "bufferView": bv_norm,
+                "componentType": 5126,
+                "count": len(mb.norm),
+                "type": "VEC3",
+            },
+            {
+                "bufferView": bv_uv,
+                "componentType": 5126,
+                "count": len(mb.uv),
+                "type": "VEC2",
+            },
+            {
+                "bufferView": bv_idx,
+                "componentType": 5125,
+                "count": len(mb.idx),
+                "type": "SCALAR",
+            },
+        ],
+        "bufferViews": buffer_views,
+        "buffers": [{"byteLength": len(bin_buf)}],
+    }
+
+    json_bytes = _pad4(json.dumps(gltf, separators=(",", ":")).encode("utf-8"), b" ")
+    bin_bytes = _pad4(bytes(bin_buf), b"\x00")
+    total_len = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
+
+    header = struct.pack("<4sII", b"glTF", 2, total_len)
+    json_chunk = struct.pack("<I4s", len(json_bytes), b"JSON") + json_bytes
+    bin_chunk = struct.pack("<I4s", len(bin_bytes), b"BIN\x00") + bin_bytes
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(out_path, "wb") as f:
+        f.write(header)
+        f.write(json_chunk)
+        f.write(bin_chunk)
+
+
+def main():
+    in_dir = Path(INPUT_DIR)
+    out_dir = Path(OUTPUT_DIR)
+    if not in_dir.is_dir():
+        print(f"[ERROR] Input folder পাওয়া যায়নি: {in_dir.resolve()}")
+        return
+
+    # সব PNG ফাইলের ইনডেক্স (exact ও lowercase)
+    exact_pngs = {}
+    lower_pngs = {}
+    for p in in_dir.iterdir():
+        if p.is_file() and p.suffix.lower() == ".png":
+            exact_pngs[p.name] = p
+            lower_pngs[p.name.lower()] = p
+
+    allowlist = build_allowlist()
+    exported = 0
+    missing = []
+    fallbacks = []
+
+    for glb_name, candidates, mtype in allowlist:
+        chosen = None
+        for i, cand in enumerate(candidates):
+            if cand in exact_pngs:
+                chosen = exact_pngs[cand]
+            elif cand.lower() in lower_pngs:
+                chosen = lower_pngs[cand.lower()]
+            if chosen is not None:
+                if i > 0:
+                    fallbacks.append((glb_name, candidates[0], chosen.name))
+                break
+
+        if chosen is None:
+            missing.append((glb_name, candidates[0]))
+            continue
+
+        # PNG লোড ও অপ্টিমাইজড RGBA এনকোড
+        with Image.open(chosen) as im:
+            img_rgba = im.convert("RGBA")
+        png_io = io.BytesIO()
+        img_rgba.save(png_io, format="PNG")
+        png_bytes = png_io.getvalue()
+        alpha_needed = has_transparency(img_rgba)
+
+        if mtype == "extrude":
+            mb = make_extruded_item(img_rgba, thickness=0.0625, tilt_wall=False)
+            use_mask = alpha_needed
+        elif mtype == "torch_wall":
+            mb = make_extruded_item(img_rgba, thickness=0.0625, tilt_wall=True)
+            use_mask = alpha_needed
+        elif mtype == "cross":
+            mb = make_cross()
+            use_mask = True
+        elif mtype == "bed":
+            mb = make_box(1.0, 0.5625, 1.0, y_base=0.0)
+            use_mask = alpha_needed
+        elif mtype == "door":
+            mb = make_box(1.0, 1.0, 0.1875, y_base=0.0)
+            use_mask = alpha_needed
+        elif mtype == "trapdoor":
+            mb = make_box(1.0, 0.1875, 1.0, y_base=0.0)
+            use_mask = alpha_needed
+        elif mtype == "table":
+            mb = make_box(1.0, 0.75, 1.0, y_base=0.0)
+            use_mask = alpha_needed
+        elif mtype == "box":
+            mb = make_box(1.0, 1.0, 1.0, y_base=0.0)
+            use_mask = alpha_needed
+        else:
+            mb = make_extruded_item(img_rgba)
+            use_mask = alpha_needed
+
+        write_glb(out_dir / glb_name, mb, png_bytes, use_alpha_mask=use_mask)
+        exported += 1
+
+    print("=" * 60)
+    print(f"DONE! এক্সপোর্ট হয়েছে: {exported} / {len(allowlist)} টি .glb মডেল")
+    print(f"Output folder: {out_dir.resolve()}")
+    if fallbacks:
+        print(f"\n[Fallback টেক্সচার ব্যবহৃত হয়েছে: {len(fallbacks)}টি]")
+        for g, want, used in fallbacks:
+            print(f"  - {g}: '{want}' পাইনি, তাই '{used}' ব্যবহার হয়েছে")
+    if missing:
+        print(f"\n[বাদ পড়েছে (PNG পাওয়া যায়নি): {len(missing)}টি]")
+        for g, want in missing[:30]:
+            print(f"  - {g} (লাগবে: {want})")
+        if len(missing) > 30:
+            print(f"  ... আরও {len(missing) - 30}টি")
+    print("=" * 60)
+
+
+if __name__ == "__main__":
+    main()

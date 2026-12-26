@@ -89,7 +89,7 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
   onArticleDeleted,
   onOpenPlayerProfile,
 }) => {
-  const { studioUser, permissions, authFetch } = useAuth();
+  const { studioUser, permissions, authFetch, isOfflineMode } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<'All' | WikiCategory>('All');
   const [search, setSearch] = useState('');
   const [activeArticle, setActiveArticle] = useState<WikiArticle | null>(null);
@@ -133,6 +133,27 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
     setNotice(null);
     setSubmitting(true);
     try {
+      if (isOfflineMode) {
+        const localCreated: WikiArticle = {
+          id: `offline-wiki-${Date.now()}`,
+          title: title.trim(),
+          category,
+          summary: summary.trim(),
+          content: content.trim(),
+          authorId: studioUser?.id || 'offline-local-user',
+          authorName: studioUser?.name || 'Offline Creator',
+          authorUsername: studioUser?.username || 'LocalStudio',
+          status: 'approved',
+          createdAt: new Date().toISOString(),
+        };
+        onArticleCreated(localCreated);
+        setTitle('');
+        setSummary('');
+        setContent('');
+        setWriteOpen(false);
+        setNotice(`Wiki article "${localCreated.title}" saved locally (Offline Mode).`);
+        return;
+      }
       const res = await authFetch('/api/wiki', {
         method: 'POST',
         body: JSON.stringify({ title, category, summary, content }),
@@ -159,6 +180,13 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
   };
 
   const handleDelete = async (articleId: string) => {
+    if (isOfflineMode) {
+      onArticleDeleted(articleId);
+      if (activeArticle?.id === articleId) {
+        setActiveArticle(null);
+      }
+      return;
+    }
     const res = await authFetch(`/api/wiki/${articleId}`, { method: 'DELETE' });
     if (res.ok) {
       onArticleDeleted(articleId);

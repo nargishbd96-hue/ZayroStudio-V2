@@ -1,16 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   Download,
   Eraser,
   ExternalLink,
   FlipHorizontal2,
+  FlipVertical2,
   Grid,
   ImagePlus,
   PaintBucket,
   Palette,
   Pencil,
   Pipette,
+  RotateCw,
+  Sparkles,
   Trash2,
   Undo2,
 } from 'lucide-react';
@@ -176,6 +183,17 @@ function rgbToHex(r: number, g: number, b: number): string {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
+function varyTextureHexShade(hex: string, maxDelta = 16): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const shift = Math.round((Math.random() * 2 - 1) * maxDelta);
+  const clamp = (v: number) => Math.max(0, Math.min(255, v));
+  return rgbToHex(clamp(r + shift), clamp(g + shift), clamp(b + shift));
+}
+
 export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
   onCanvasChange,
   pendingImport,
@@ -188,6 +206,7 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
   const [activeColor, setActiveColor] = useState('#10b981');
   const [brush, setBrush] = useState<PaintBrush>('pencil');
   const [brushSize, setBrushSize] = useState<1 | 2 | 4 | 8>(1);
+  const [shadeNoise, setShadeNoise] = useState(false);
   const [mirrorX, setMirrorX] = useState(false);
   const [showGrid, setShowGrid] = useState(true);
   const [keepSizeOnImport, setKeepSizeOnImport] = useState(false);
@@ -361,6 +380,37 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
       ? resamplePixels(curPixels, curSize, nextSize)
       : Array(nextSize * nextSize).fill('');
     commitCanvasState(resized, nextSize, { size: curSize, pixels: [...curPixels] });
+  };
+
+  const handleTransformCanvas = (op: 'rotate90' | 'flipH' | 'flipV' | 'shiftL' | 'shiftR' | 'shiftU' | 'shiftD') => {
+    const sz = gridSizeRef.current;
+    const src = pixelsRef.current;
+    const out = Array(sz * sz).fill('');
+    for (let y = 0; y < sz; y++) {
+      for (let x = 0; x < sz; x++) {
+        const col = src[y * sz + x];
+        let nx = x;
+        let ny = y;
+        if (op === 'rotate90') {
+          nx = sz - 1 - y;
+          ny = x;
+        } else if (op === 'flipH') {
+          nx = sz - 1 - x;
+        } else if (op === 'flipV') {
+          ny = sz - 1 - y;
+        } else if (op === 'shiftL') {
+          nx = (x - 1 + sz) % sz;
+        } else if (op === 'shiftR') {
+          nx = (x + 1) % sz;
+        } else if (op === 'shiftU') {
+          ny = (y - 1 + sz) % sz;
+        } else if (op === 'shiftD') {
+          ny = (y + 1) % sz;
+        }
+        out[ny * sz + nx] = col;
+      }
+    }
+    commitCanvasState(out, sz, { size: sz, pixels: [...src] });
   };
 
   const loadPreset = (preset: 'blank' | 'emerald-ore' | 'diamond-sword' | 'creeper') => {
@@ -561,7 +611,7 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
       return;
     }
 
-    const nextVal = forceErase || brush === 'eraser' ? '' : activeColor;
+    const isErasing = forceErase || brush === 'eraser';
     const copy = [...prev];
     let modified = false;
 
@@ -569,16 +619,17 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
       const { minX, maxX, minY, maxY } = getStampBounds(cx, cy, brushSize, curSize);
       for (let py = minY; py <= maxY; py++) {
         for (let px = minX; px <= maxX; px++) {
+          const val = isErasing ? '' : shadeNoise ? varyTextureHexShade(activeColor, 16) : activeColor;
           const idx = py * curSize + px;
-          if (copy[idx] !== nextVal) {
-            copy[idx] = nextVal;
+          if (copy[idx] !== val) {
+            copy[idx] = val;
             modified = true;
           }
           if (mirrorX) {
             const mx = curSize - 1 - px;
             const mIdx = py * curSize + mx;
-            if (copy[mIdx] !== nextVal) {
-              copy[mIdx] = nextVal;
+            if (copy[mIdx] !== val) {
+              copy[mIdx] = val;
               modified = true;
             }
           }
@@ -909,6 +960,19 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
               </button>
               <button
                 type="button"
+                onClick={() => setShadeNoise((s) => !s)}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-medium whitespace-nowrap ${
+                  shadeNoise
+                    ? 'bg-amber-500/20 border-amber-400/55 text-amber-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-300'
+                }`}
+                title="Shading Noise Brush (natural stone/ore texture variation)"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Shade
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   const curSize = gridSizeRef.current;
                   const curPixels = pixelsRef.current;
@@ -921,6 +985,70 @@ export const TextureMakerSection: React.FC<TextureMakerSectionProps> = ({
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Clear
+              </button>
+            </div>
+          </div>
+
+          {/* Seamless Tile Wrap Shift, Rotate & Flip Strip */}
+          <div className="w-full flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-950/90 border border-slate-800/80">
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-medium text-slate-400 mr-1">Transform:</span>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('rotate90')}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <RotateCw className="w-3 h-3" /> 90°
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('flipH')}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <FlipHorizontal2 className="w-3 h-3" /> Flip H
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('flipV')}
+                className="px-2 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-200 inline-flex items-center gap-1 whitespace-nowrap"
+              >
+                <FlipVertical2 className="w-3 h-3" /> Flip V
+              </button>
+            </div>
+
+            <div className="flex items-center gap-1">
+              <span className="text-[11px] font-medium text-slate-400 mr-1">Tile Wrap:</span>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('shiftL')}
+                className="p-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200"
+                title="Wrap shift left"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('shiftU')}
+                className="p-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200"
+                title="Wrap shift up"
+              >
+                <ArrowUp className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('shiftD')}
+                className="p-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200"
+                title="Wrap shift down"
+              >
+                <ArrowDown className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleTransformCanvas('shiftR')}
+                className="p-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200"
+                title="Wrap shift right"
+              >
+                <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>

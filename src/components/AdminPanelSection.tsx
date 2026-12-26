@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Check,
+  Clapperboard,
   Code2,
   Copy,
   Crown,
@@ -9,6 +10,7 @@ import {
   ExternalLink,
   FileCode,
   Image as ImageIcon,
+  Play,
   Plus,
   Shield,
   Trash2,
@@ -18,6 +20,7 @@ import {
 import {
   RankDefinition,
   ResourcePack,
+  SavedAnimationProject,
   StudioUserPublic,
   StudioVideo,
   TextureGenApplication,
@@ -37,6 +40,7 @@ interface AdminPanelSectionProps {
   textureGenApplications: TextureGenApplication[];
   members: StudioUserPublic[];
   ranks: RankDefinition[];
+  savedAnimations: SavedAnimationProject[];
   onPackModerated: (pack: ResourcePack) => void;
   onPackDeleted: (packId: string) => void;
   onVideoModerated: (video: StudioVideo) => void;
@@ -46,6 +50,8 @@ interface AdminPanelSectionProps {
   onRankCreated: (rank: RankDefinition) => void;
   onRankDeleted: (rankId: string) => void;
   onMemberUpdated: (member: StudioUserPublic) => void;
+  onAnimationDeleted: (animId: string) => void;
+  onOpenAnimationInStudio: (anim: SavedAnimationProject) => void;
   onOpenPlayerProfile?: (userId: string) => void;
 }
 
@@ -57,6 +63,7 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
   textureGenApplications,
   members,
   ranks,
+  savedAnimations,
   onPackModerated,
   onPackDeleted,
   onVideoModerated,
@@ -66,12 +73,17 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
   onRankCreated,
   onRankDeleted,
   onMemberUpdated,
+  onAnimationDeleted,
+  onOpenAnimationInStudio,
   onOpenPlayerProfile,
 }) => {
   const { studioUser, permissions, authFetch } = useAuth();
-  const [subTab, setSubTab] = useState<'approvals' | 'packs' | 'ranks' | 'members'>('approvals');
+  const [subTab, setSubTab] = useState<'approvals' | 'packs' | 'animations' | 'ranks' | 'members'>(
+    'approvals'
+  );
   const [confirmDeletePackId, setConfirmDeletePackId] = useState<string | null>(null);
   const [deletingPackId, setDeletingPackId] = useState<string | null>(null);
+  const [deletingAnimId, setDeletingAnimId] = useState<string | null>(null);
 
   const [rankName, setRankName] = useState('');
   const [rankColor, setRankColor] = useState<RankDefinition['color']>('cyan');
@@ -188,6 +200,31 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
     } finally {
       setDeletingPackId(null);
     }
+  };
+
+  const handleDeleteAnimation = async (animId: string) => {
+    setDeletingAnimId(animId);
+    try {
+      const res = await authFetch(`/api/admin/animations/${encodeURIComponent(animId)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        onAnimationDeleted(animId);
+      }
+    } finally {
+      setDeletingAnimId(null);
+    }
+  };
+
+  const handleDownloadAnimationJson = (anim: SavedAnimationProject) => {
+    const blob = new Blob([anim.projectJson], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const safeName = anim.title.replace(/[^a-zA-Z0-9_-]+/g, '_').slice(0, 40);
+    a.download = `${safeName}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const handleToggleUserRank = async (member: StudioUserPublic, rankId: string) => {
@@ -404,6 +441,17 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
               }`}
             >
               All Packs ({packs.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('animations')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                subTab === 'animations'
+                  ? 'bg-cyan-500 text-slate-950 font-semibold'
+                  : 'text-slate-400 hover:text-slate-100'
+              }`}
+            >
+              Animations ({savedAnimations.length})
             </button>
             <button
               type="button"
@@ -767,6 +815,88 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
                 </div>
               </div>
             ))
+          )}
+        </div>
+      )}
+
+      {/* Saved BloxdCut 3D Movie Animations */}
+      {subTab === 'animations' && (
+        <div className="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
+          {savedAnimations.length === 0 ? (
+            <div className="p-10 text-center text-sm text-slate-400">
+              No saved animations yet. Open BloxdCut 3D Studio to create and save projects.
+            </div>
+          ) : (
+            savedAnimations.map((anim) => {
+              const fmtClock = (s: number) => {
+                const m = Math.floor(s / 60);
+                const sec = Math.floor(s % 60);
+                return `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`;
+              };
+              return (
+                <div
+                  key={anim.id}
+                  className="p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                >
+                  <div className="flex items-start gap-3.5 min-w-0">
+                    <div className="w-11 h-11 rounded-xl bg-cyan-500/15 border border-cyan-500/40 flex items-center justify-center text-cyan-300 shrink-0">
+                      <Clapperboard className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+                        <span className="font-semibold text-cyan-300">{anim.episodePart}</span>
+                        <span>·</span>
+                        <span className="font-mono tabular-nums text-emerald-300">
+                          {fmtClock(anim.startOffsetSec)} → {fmtClock(anim.durationSec)}
+                        </span>
+                        <span>·</span>
+                        <span className="font-mono tabular-nums">{anim.actorCount} Actors</span>
+                        {anim.isBuiltin && (
+                          <>
+                            <span>·</span>
+                            <span className="text-amber-300 font-semibold">Official Master</span>
+                          </>
+                        )}
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-100 truncate">{anim.title}</h3>
+                      {anim.description && (
+                        <p className="text-xs text-slate-400 line-clamp-2">{anim.description}</p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onOpenAnimationInStudio(anim)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs whitespace-nowrap"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Open in BloxdCut 3D</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDownloadAnimationJson(anim)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-medium text-xs whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Download .JSON</span>
+                    </button>
+                    {!anim.isBuiltin && (
+                      <button
+                        type="button"
+                        disabled={deletingAnimId === anim.id}
+                        onClick={() => void handleDeleteAnimation(anim.id)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-rose-300 font-medium text-xs whitespace-nowrap disabled:opacity-50"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>{deletingAnimId === anim.id ? 'Deleting...' : 'Delete'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       )}

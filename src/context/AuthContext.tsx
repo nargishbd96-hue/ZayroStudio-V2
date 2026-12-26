@@ -12,7 +12,14 @@ import {
   UserProfile,
 } from '../types';
 
+export type ConnectionMode = 'choose' | 'offline' | 'online';
+
 interface AuthContextValue {
+  connectionMode: ConnectionMode;
+  isOfflineMode: boolean;
+  enterOfflineMode: () => void;
+  enterOnlineMode: () => void;
+  returnToConnectionGate: () => void;
   token: string | null;
   studioUser: StudioUserPublic | null;
   restoringSession: boolean;
@@ -60,20 +67,76 @@ function getTrophyXp(id: string): number {
   return STUDIO_TROPHIES.find((t) => t.id === id)?.xpReward ?? 50;
 }
 
+const OFFLINE_LOCAL_USER: StudioUserPublic = {
+  id: 'offline-local-user',
+  name: 'Offline Creator',
+  username: 'LocalStudio',
+  bio: 'Running 100% offline with local studios and games',
+  avatarUrl: '/assets/aistudio/zayro_main_avatar_e15aed66.png',
+  isOwner: false,
+  rankIds: ['rank-texture-gen'],
+  xp: 0,
+  trophies: [],
+  downloadsCount: 0,
+  messagesSentCount: 0,
+  bestMiniGameScore: 0,
+  bestMelonScore: 0,
+  savedVideoIds: [],
+  downloadedPackIds: [],
+  joinDate: '2026-01-01T00:00:00.000Z',
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [connectionMode, setConnectionMode] = useState<ConnectionMode>('choose');
   // Held strictly in React memory; persistent sessions use HttpOnly server cookies
   const [token, setToken] = useState<string | null>(null);
   const [studioUser, setStudioUser] = useState<StudioUserPublic | null>(null);
-  const [restoringSession, setRestoringSession] = useState(true);
+  const [restoringSession, setRestoringSession] = useState(false);
   const [ranks, setRanks] = useState<RankDefinition[]>([]);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [firebaseProfile, setFirebaseProfile] = useState<UserProfile | null>(null);
   const [recentTrophy, setRecentTrophy] = useState<string | null>(null);
 
   const dismissRecentTrophy = useCallback(() => setRecentTrophy(null), []);
+  const isOfflineMode = connectionMode === 'offline';
+
+  const enterOfflineMode = useCallback(() => {
+    setConnectionMode('offline');
+    setRestoringSession(false);
+    setToken('offline-local-mode');
+    setStudioUser(OFFLINE_LOCAL_USER);
+    setRanks([]);
+  }, []);
+
+  const enterOnlineMode = useCallback(() => {
+    if (typeof window !== 'undefined') {
+      const w = window as unknown as {
+        __ZAYRO_DESKTOP_LOCAL__?: boolean;
+        __ZAYRO_ONLINE_ORIGIN__?: string;
+      };
+      if (w.__ZAYRO_DESKTOP_LOCAL__ && w.__ZAYRO_ONLINE_ORIGIN__ && /^https?:\/\//.test(w.__ZAYRO_ONLINE_ORIGIN__)) {
+        window.location.href = w.__ZAYRO_ONLINE_ORIGIN__;
+        return;
+      }
+    }
+    setToken((prev) => (prev === 'offline-local-mode' ? null : prev));
+    setStudioUser((prev) => (prev?.id === OFFLINE_LOCAL_USER.id ? null : prev));
+    setConnectionMode('online');
+  }, []);
+
+  const returnToConnectionGate = useCallback(() => {
+    setToken((prev) => (prev === 'offline-local-mode' ? null : prev));
+    setStudioUser((prev) => (prev?.id === OFFLINE_LOCAL_USER.id ? null : prev));
+    setConnectionMode('choose');
+  }, []);
 
   useEffect(() => {
+    if (connectionMode !== 'online' || (token && token !== 'offline-local-mode')) {
+      setRestoringSession(false);
+      return;
+    }
     let cancelled = false;
+    setRestoringSession(true);
     async function restoreCookieSession() {
       try {
         const res = await fetch('/api/auth/me', {
@@ -100,7 +163,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [connectionMode, token]);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
@@ -114,7 +177,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   // Optional Firebase Firestore Profile Memory backup when Google is linked
   useEffect(() => {
-    if (!firebaseUser || !firebaseUser.emailVerified || !studioUser) {
+    if (isOfflineMode || !firebaseUser || !firebaseUser.emailVerified || !studioUser || token === 'offline-local-mode') {
       return;
     }
 
@@ -358,6 +421,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       avatarUrl?: string,
       socialLinks?: SocialLinks
     ) => {
+      if (isOfflineMode || token === 'offline-local-mode') {
+        setStudioUser((prev) =>
+          prev
+            ? {
+                ...prev,
+                name: name.trim() || prev.name,
+                bio,
+                avatarUrl: avatarBase64 || avatarUrl || prev.avatarUrl,
+                socialLinks: socialLinks ?? prev.socialLinks,
+              }
+            : prev
+        );
+        return;
+      }
       const res = await authFetch('/api/profile/me', {
         method: 'PATCH',
         body: JSON.stringify({ name, bio, avatarBase64, avatarUrl, socialLinks }),
@@ -370,7 +447,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setStudioUser(updated);
       await syncToFirestoreIfLinked(updated, 'identity');
     },
-    [authFetch, syncToFirestoreIfLinked]
+    [authFetch, isOfflineMode, token, syncToFirestoreIfLinked]
   );
 
   const toggleFollowPlayer = useCallback(
@@ -417,7 +494,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       },
       newlyUnlockedTrophy?: string
     ) => {
-      if (!token || !studioUser) return;
+      if (!token || token === 'offline-local-mode' || isOfflineMode || !studioUser) return;
       const res = await authFetch('/api/profile/activity', {
         method: 'POST',
         body: JSON.stringify(payload),
@@ -558,6 +635,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <AuthContext.Provider
       value={{
+        connectionMode,
+        isOfflineMode,
+        enterOfflineMode,
+        enterOnlineMode,
+        returnToConnectionGate,
         token,
         studioUser,
         restoringSession,

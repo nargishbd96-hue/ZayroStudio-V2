@@ -918,7 +918,7 @@ function renderComposition(
 }
 
 export const ThumbnailMakerSection: React.FC = () => {
-  const { studioUser } = useAuth();
+  const { studioUser, isOfflineMode } = useAuth();
   const initialName = studioUser?.name || 'ZayroYT';
 
   const [scene, setScene] = useState<ThumbnailSceneState>(() => createInitialScene('thumbnail'));
@@ -1005,6 +1005,12 @@ export const ThumbnailMakerSection: React.FC = () => {
     async (rawInput: string, targetSlot: 'player1' | 'player2', silentOnFail = false) => {
       const trimmed = rawInput.trim();
       if (!trimmed) return;
+      if (isOfflineMode) {
+        if (!silentOnFail) {
+          setStudioStatus('Live player lookup needs Online Mode — upload a local 64×64 .PNG skin or customize poses offline!');
+        }
+        return;
+      }
       if (!silentOnFail) {
         userUploadedSlotsRef.current[targetSlot] = false;
       }
@@ -1089,7 +1095,7 @@ export const ThumbnailMakerSection: React.FC = () => {
         setFetchingLook(false);
       }
     },
-    [captureStudioToSlot, clearPendingSyncTimers]
+    [captureStudioToSlot, clearPendingSyncTimers, isOfflineMode]
   );
 
   // Initial Player 1 skin + cutout sync

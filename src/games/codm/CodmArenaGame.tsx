@@ -4,21 +4,25 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import {
   Crosshair,
   Crown,
+  Flame,
   Gamepad2,
   Maximize2,
   Minimize2,
   Play,
   Plus,
+  Radar,
   RefreshCw,
   RotateCcw,
   Shield,
   Skull,
   Smartphone,
+  Sparkles,
   Swords,
   Trophy,
   Users,
   Volume2,
   VolumeX,
+  Wrench,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -35,14 +39,23 @@ import {
   sampleSupportingFloorY,
 } from '../../lib/codmMap';
 import {
+  CODM_GRENADES,
+  CODM_MUZZLES,
+  CODM_OPTICS,
   CODM_WEAPONS,
+  GUN_GAME_ORDER,
+  type CodmGrenadeId,
   type CodmKillFeedItem,
+  type CodmMuzzleId,
+  type CodmOpticId,
   type CodmPlayerPublic,
+  type CodmPracticeKind,
   type CodmRoomSnapshot,
   type CodmRoomSummary,
   type CodmTeam,
   type CodmVoteChoice,
   type CodmWeaponId,
+  getCodmRankInfo,
 } from '../../lib/codmTypes';
 import { createCodmTextures } from './textures';
 import { buildCodmWorld } from './mapBuilder';
@@ -50,8 +63,10 @@ import {
   type TacticalSoldierMesh,
   createTacticalSoldierMesh,
   createWeaponViewModel,
+  playCodmGrenadeSfx,
   playCodmGunshot,
   playCodmHitmarker,
+  playCodmKillstreakSfx,
   playCodmReloadSound,
   playCodmVoteTick,
 } from './weapons';
@@ -82,6 +97,7 @@ interface RemotePose {
   aiPatrolYaw?: number;
   aiFireCd?: number;
   aiRespawnAt?: number;
+  aiStunUntil?: number;
   kills?: number;
   deaths?: number;
   score?: number;
@@ -92,6 +108,22 @@ interface TracerEffect {
   expiresAt: number;
 }
 
+interface ActiveGrenade3D {
+  kind: CodmGrenadeId;
+  mesh: THREE.Mesh;
+  pos: THREE.Vector3;
+  vel: THREE.Vector3;
+  detonateAt: number;
+}
+
+interface BlastEffect3D {
+  mesh: THREE.Mesh;
+  expiresAt: number;
+  expandSpeed: number;
+  kind: 'frag' | 'smoke' | 'flash';
+  pos: THREE.Vector3;
+}
+
 interface RadarBlip {
   x: number;
   z: number;
@@ -100,6 +132,17 @@ interface RadarBlip {
 }
 
 const WEAPON_ORDER: CodmWeaponId[] = ['m4a1', 'dlq33', 'qq9', 'by15'];
+const GRENADE_ORDER: CodmGrenadeId[] = ['frag', 'smoke', 'flash'];
+const CODM_XP_STORAGE_KEY = 'zayro_codm_xp';
+
+function readStoredCodmXp(): number {
+  try {
+    const raw = Number(localStorage.getItem(CODM_XP_STORAGE_KEY) || '0');
+    return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+  } catch {
+    return 0;
+  }
+}
 
 function createBotSquad(mode: 'team' | 'solo'): RemotePose[] {
   const bots: RemotePose[] = [];
@@ -191,7 +234,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
   wsConnected = false,
   selfSocketId,
 }) => {
-  const { studioUser } = useAuth();
+  const { studioUser, isOfflineMode, enterOnlineMode } = useAuth();
 
   // Lobby & Match State
   const [rooms, setRooms] = useState<CodmRoomSummary[]>([]);
@@ -200,10 +243,12 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
   const [newScoreLimit, setNewScoreLimit] = useState(25);
   const [roomError, setRoomError] = useState<string | null>(null);
 
-  // Offline Practice Session State (when not inside a live multiplayer match)
+  // Offline Practice Session State (Team, Solo FFA, Gun Game)
   const [practiceMode, setPracticeMode] = useState<{
     active: boolean;
+    kind: CodmPracticeKind;
     mode: 'team' | 'solo';
+    gunTier: number;
     votingEndsAt: number | null;
     playerCount: number;
     vote: CodmVoteChoice;
@@ -217,8 +262,28 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     modeReason: string;
   } | null>(null);
 
-  // Weapon & HUD State
+  // Gunsmith Loadout, Weapon, Grenades, Killstreaks & Persistent Rank/XP
   const [weaponId, setWeaponId] = useState<CodmWeaponId>('m4a1');
+  const [opticId, setOpticId] = useState<CodmOpticId>('red-dot');
+  const [muzzleId, setMuzzleId] = useState<CodmMuzzleId>('standard');
+  const [activeGrenade, setActiveGrenade] = useState<CodmGrenadeId>('frag');
+  const [grenadeCounts, setGrenadeCounts] = useState<Record<CodmGrenadeId, number>>({
+    frag: 2,
+    smoke: 1,
+    flash: 1,
+  });
+  const [rankXp, setRankXp] = useState<number>(readStoredCodmXp);
+  const [killStreak, setKillStreak] = useState(0);
+  const [streakRewards, setStreakRewards] = useState({
+    uavReady: false,
+    boostReady: false,
+    airstrikeReady: false,
+    uavUntil: 0,
+    boostUntil: 0,
+  });
+  const [streakBanner, setStreakBanner] = useState<string | null>(null);
+  const [flashbangAlpha, setFlashbangAlpha] = useState(0);
+
   const [ammoState, setAmmoState] = useState<Record<CodmWeaponId, { mag: number; reserve: number }>>(() => ({
     m4a1: { mag: CODM_WEAPONS.m4a1.magSize, reserve: CODM_WEAPONS.m4a1.reserveMax },
     dlq33: { mag: CODM_WEAPONS.dlq33.magSize, reserve: CODM_WEAPONS.dlq33.reserveMax },
@@ -240,6 +305,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     zone: 'reactor' as CodmZoneId,
     stimReadyIn: 0,
     respawnIn: 0,
+    sliding: false,
   });
   const [hitmarker, setHitmarker] = useState<{
     active: boolean;
@@ -262,6 +328,16 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
   practiceModeRef.current = practiceMode;
   const weaponIdRef = useRef<CodmWeaponId>(weaponId);
   weaponIdRef.current = weaponId;
+  const opticIdRef = useRef<CodmOpticId>(opticId);
+  opticIdRef.current = opticId;
+  const muzzleIdRef = useRef<CodmMuzzleId>(muzzleId);
+  muzzleIdRef.current = muzzleId;
+  const activeGrenadeRef = useRef<CodmGrenadeId>(activeGrenade);
+  activeGrenadeRef.current = activeGrenade;
+  const grenadeCountsRef = useRef(grenadeCounts);
+  grenadeCountsRef.current = grenadeCounts;
+  const streakRewardsRef = useRef(streakRewards);
+  streakRewardsRef.current = streakRewards;
   const ammoRef = useRef(ammoState);
   ammoRef.current = ammoState;
   const reloadingRef = useRef(reloading);
@@ -276,6 +352,8 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
   const remotePlayersRef = useRef<Map<string, RemotePose>>(new Map());
   const radarBlipsRef = useRef<RadarBlip[]>([]);
   const tracersPendingRef = useRef<Array<{ from: THREE.Vector3; to: THREE.Vector3; color: number }>>([]);
+  const grenadeThrowQueueRef = useRef<CodmGrenadeId[]>([]);
+  const airstrikeQueueRef = useRef<number>(0);
   const localPlayerRef = useRef({
     x: 0,
     y: 0,
@@ -334,13 +412,15 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         playCodmVoteTick(true, mutedRef.current);
         const isEven = pm.playerCount >= 2 && pm.playerCount % 2 === 0;
         const resolvedMode: 'team' | 'solo' =
-          pm.vote === 'team' && isEven ? 'team' : 'solo';
+          pm.kind === 'gun-game' ? 'solo' : pm.vote === 'team' && isEven ? 'team' : 'solo';
         const reason =
-          pm.vote === 'team' && !isEven
-            ? `Team voted, but ${pm.playerCount} players is ODD — Auto Solo FFA (Even rule)!`
-            : resolvedMode === 'team'
-              ? `Team Vote Passed (${pm.playerCount / 2}v${pm.playerCount / 2}) • North Fort vs South Bunker!`
-              : 'Solo FFA Vote Passed — Free-For-All!';
+          pm.kind === 'gun-game'
+            ? `Gun Game Active (${GUN_GAME_ORDER.length} Weapon Tiers — 1 Kill = Next Gun!)`
+            : pm.vote === 'team' && !isEven
+              ? `Team voted, but ${pm.playerCount} players is ODD — Auto Solo FFA (Even rule)!`
+              : resolvedMode === 'team'
+                ? `Team Vote Passed (${pm.playerCount / 2}v${pm.playerCount / 2}) • North Fort vs South Bunker!`
+                : 'Solo FFA Vote Passed — Free-For-All!';
 
         const bots = createBotSquad(resolvedMode);
         remotePlayersRef.current.clear();
@@ -356,6 +436,10 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         localPlayerRef.current.armor = 50;
         localPlayerRef.current.alive = true;
         localPlayerRef.current.team = resolvedMode === 'team' ? 'A' : 'FFA';
+
+        if (pm.kind === 'gun-game') {
+          setWeaponId(GUN_GAME_ORDER[0]);
+        }
 
         setPracticeMode((prev) =>
           prev
@@ -551,26 +635,189 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     }
   }, [sendWsEvent]);
 
-  // Start Offline Practice vs Bots (with 5-second vote & optional squad/odd test!)
-  const startPracticeSession = useCallback((initialVote: CodmVoteChoice, totalCount: number) => {
-    setActiveRoom(null);
-    setKillFeed([]);
-    setPracticeMode({
-      active: true,
-      mode: initialVote,
-      votingEndsAt: Date.now() + 5000,
-      playerCount: totalCount,
-      vote: initialVote,
-      teamAScore: 0,
-      teamBScore: 0,
-      localKills: 0,
-      localDeaths: 0,
-      localScore: 0,
-      matchEndsAt: Date.now() + 245_000,
-      winnerText: null,
-      modeReason: '5-Second Vote Active!',
+  const awardCodmXp = useCallback((amount: number) => {
+    setRankXp((prev) => {
+      const next = prev + amount;
+      try {
+        localStorage.setItem(CODM_XP_STORAGE_KEY, String(next));
+      } catch {
+        // ignore quota errors
+      }
+      return next;
     });
   }, []);
+
+  const showStreakNotice = useCallback((text: string) => {
+    setStreakBanner(text);
+    window.setTimeout(() => setStreakBanner((cur) => (cur === text ? null : cur)), 2600);
+  }, []);
+
+  const registerLocalKillStreak = useCallback(
+    (headshot: boolean, victimName: string, victimTeam: CodmTeam, usedWeapon: CodmWeaponId) => {
+      awardCodmXp(headshot ? 45 : 30);
+      setKillStreak((prev) => {
+        const next = prev + 1;
+        if (next === 3) {
+          setStreakRewards((sr) => ({ ...sr, uavReady: true }));
+          showStreakNotice('3 KILLSTREAK: UAV RADAR READY! Press [5]');
+        } else if (next === 5) {
+          setStreakRewards((sr) => ({ ...sr, boostReady: true }));
+          showStreakNotice('5 KILLSTREAK: OVERDRIVE BOOST READY! Press [6]');
+        } else if (next === 7) {
+          setStreakRewards((sr) => ({ ...sr, airstrikeReady: true }));
+          showStreakNotice('7 KILLSTREAK: TACTICAL AIRSTRIKE READY! Press [7]');
+        }
+        return next;
+      });
+
+      setKillFeed((prev) =>
+        [
+          {
+            id: `${Date.now()}-${Math.random()}`,
+            killerName: studioUser?.username || 'You',
+            killerTeam: localPlayerRef.current.team,
+            victimName,
+            victimTeam,
+            weaponId: usedWeapon,
+            headshot,
+            timestamp: Date.now(),
+          },
+          ...prev,
+        ].slice(0, 5)
+      );
+
+      setPracticeMode((prev) => {
+        if (!prev) return prev;
+        const nextKills = prev.localKills + 1;
+        const nextA = prev.mode === 'team' ? prev.teamAScore + 1 : prev.teamAScore;
+
+        if (prev.kind === 'gun-game') {
+          const nextTier = prev.gunTier + 1;
+          const wonGunGame = nextTier >= GUN_GAME_ORDER.length;
+          if (!wonGunGame) {
+            const nextWeapon = GUN_GAME_ORDER[nextTier];
+            setWeaponId(nextWeapon);
+            setAmmoState((am) => ({
+              ...am,
+              [nextWeapon]: {
+                mag: CODM_WEAPONS[nextWeapon].magSize,
+                reserve: CODM_WEAPONS[nextWeapon].reserveMax,
+              },
+            }));
+            showStreakNotice(`GUN GAME TIER ${nextTier + 1}/${GUN_GAME_ORDER.length}: ${CODM_WEAPONS[nextWeapon].name}`);
+          } else {
+            awardCodmXp(150);
+          }
+          return {
+            ...prev,
+            gunTier: nextTier,
+            localKills: nextKills,
+            localScore: prev.localScore + (headshot ? 150 : 100),
+            winnerText: wonGunGame
+              ? `GUN GAME CHAMPION! All ${GUN_GAME_ORDER.length} Weapons Cleared!`
+              : prev.winnerText,
+          };
+        }
+
+        const won =
+          (prev.mode === 'team' && nextA >= 20) ||
+          (prev.mode === 'solo' && nextKills >= 20);
+        if (won) awardCodmXp(120);
+        return {
+          ...prev,
+          localKills: nextKills,
+          localScore: prev.localScore + (headshot ? 150 : 100),
+          teamAScore: nextA,
+          winnerText: won
+            ? prev.mode === 'team'
+              ? 'TEAM A (NORTH FORT) VICTORY! 20 Kills Reached!'
+              : `SOLO CHAMPION! ${nextKills} Kills Reached!`
+            : prev.winnerText,
+        };
+      });
+    },
+    [awardCodmXp, showStreakNotice, studioUser?.username]
+  );
+
+  const triggerGrenadeThrow = useCallback(() => {
+    const lp = localPlayerRef.current;
+    if (!lp.alive) return;
+    const g = activeGrenadeRef.current;
+    if ((grenadeCountsRef.current[g] ?? 0) <= 0) return;
+    setGrenadeCounts((prev) => ({
+      ...prev,
+      [g]: Math.max(0, prev[g] - 1),
+    }));
+    grenadeThrowQueueRef.current.push(g);
+  }, []);
+
+  const triggerKillstreak = useCallback(
+    (kind: 'uav' | 'boost' | 'airstrike') => {
+      const sr = streakRewardsRef.current;
+      const now = Date.now();
+      if (kind === 'uav' && sr.uavReady) {
+        playCodmKillstreakSfx('uav', mutedRef.current);
+        setStreakRewards((prev) => ({ ...prev, uavReady: false, uavUntil: now + 20_000 }));
+        showStreakNotice('UAV ONLINE — ALL ENEMIES REVEALED ON RADAR (20s)');
+      } else if (kind === 'boost' && sr.boostReady) {
+        playCodmKillstreakSfx('boost', mutedRef.current);
+        localPlayerRef.current.hp = 100;
+        localPlayerRef.current.armor = 100;
+        setStreakRewards((prev) => ({ ...prev, boostReady: false, boostUntil: now + 14_000 }));
+        showStreakNotice('OVERDRIVE ACTIVE — +30% SPEED & MAX ARMOR');
+      } else if (kind === 'airstrike' && sr.airstrikeReady) {
+        playCodmKillstreakSfx('airstrike', mutedRef.current);
+        setStreakRewards((prev) => ({ ...prev, airstrikeReady: false }));
+        airstrikeQueueRef.current += 5;
+        showStreakNotice('TACTICAL AIRSTRIKE INBOUND ON HOSTILES!');
+      }
+    },
+    [showStreakNotice]
+  );
+
+  // Start Offline Practice vs Bots (Team, Solo FFA, or Gun Game!)
+  const startPracticeSession = useCallback(
+    (initialVote: CodmVoteChoice, totalCount: number, kind: CodmPracticeKind = initialVote) => {
+      setActiveRoom(null);
+      setKillFeed([]);
+      setKillStreak(0);
+      setStreakRewards({
+        uavReady: false,
+        boostReady: false,
+        airstrikeReady: false,
+        uavUntil: 0,
+        boostUntil: 0,
+      });
+      setGrenadeCounts({ frag: 2, smoke: 1, flash: 1 });
+      setAmmoState({
+        m4a1: { mag: CODM_WEAPONS.m4a1.magSize, reserve: CODM_WEAPONS.m4a1.reserveMax },
+        dlq33: { mag: CODM_WEAPONS.dlq33.magSize, reserve: CODM_WEAPONS.dlq33.reserveMax },
+        qq9: { mag: CODM_WEAPONS.qq9.magSize, reserve: CODM_WEAPONS.qq9.reserveMax },
+        by15: { mag: CODM_WEAPONS.by15.magSize, reserve: CODM_WEAPONS.by15.reserveMax },
+      });
+      if (kind === 'gun-game') {
+        setWeaponId(GUN_GAME_ORDER[0]);
+      }
+      setPracticeMode({
+        active: true,
+        kind,
+        mode: kind === 'gun-game' ? 'solo' : initialVote,
+        gunTier: 0,
+        votingEndsAt: kind === 'gun-game' ? Date.now() + 2000 : Date.now() + 5000,
+        playerCount: totalCount,
+        vote: initialVote,
+        teamAScore: 0,
+        teamBScore: 0,
+        localKills: 0,
+        localDeaths: 0,
+        localScore: 0,
+        matchEndsAt: Date.now() + 245_000,
+        winnerText: null,
+        modeReason: kind === 'gun-game' ? 'Gun Game Loading...' : '5-Second Vote Active!',
+      });
+    },
+    []
+  );
 
   // =========================================================================
   // MAIN THREE.JS FPS ENGINE & LOOP (Runs during active combat!)
@@ -653,16 +900,42 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     const world = buildCodmWorld(textures, !isSoftwareGl);
     scene.add(world.root);
 
-    // Viewmodel Holder attached to camera
+    // Viewmodel Holder attached to camera (rebuilt cleanly when Weapon/Optic/Muzzle changes)
     const vmHolder = new THREE.Group();
     camera.add(vmHolder);
     let currentVmWeaponId: CodmWeaponId = weaponIdRef.current;
-    let currentVm = createWeaponViewModel(currentVmWeaponId);
+    let currentVmOptic: CodmOpticId = opticIdRef.current;
+    let currentVmMuzzle: CodmMuzzleId = muzzleIdRef.current;
+    let currentVm = createWeaponViewModel(currentVmWeaponId, currentVmOptic, currentVmMuzzle);
     vmHolder.add(currentVm.group);
 
-    // Remote Soldiers / Bots Registry
+    // Remote Soldiers / Bots Registry & Tactical Grenades / Smoke Clouds
     const soldierMeshes = new Map<string, TacticalSoldierMesh>();
     const activeTracers: TracerEffect[] = [];
+    const activeGrenades: ActiveGrenade3D[] = [];
+    const blastEffects: BlastEffect3D[] = [];
+    const smokeClouds: Array<{ x: number; y: number; z: number; radius: number; expiresAt: number }> = [];
+    let lastAirstrikeDropAt = 0;
+    const muzzleWorldPos = new THREE.Vector3();
+    const rayOrigin = new THREE.Vector3();
+    const rayDir = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
+    const targetHitMeshes: THREE.Object3D[] = [];
+
+    const spawnTracerLine = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number) => {
+      const geom = new THREE.BufferGeometry().setFromPoints([from.clone(), to.clone()]);
+      const mat = new THREE.LineBasicMaterial({
+        color: colorHex,
+        transparent: true,
+        opacity: 0.9,
+      });
+      const line = new THREE.Line(geom, mat);
+      scene.add(line);
+      activeTracers.push({
+        line,
+        expiresAt: performance.now() + 90,
+      });
+    };
 
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -710,16 +983,22 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       if (e.code === 'KeyR') triggerReload();
       else if (e.code === 'KeyQ') setIsAds((v) => !v);
       else if (e.code === 'KeyE') triggerStim();
-      else if (e.code === 'KeyC') {
+      else if (e.code === 'KeyG') triggerGrenadeThrow();
+      else if (e.code === 'KeyV') {
+        setActiveGrenade((prev) => GRENADE_ORDER[(GRENADE_ORDER.indexOf(prev) + 1) % GRENADE_ORDER.length]);
+      } else if (e.code === 'KeyC') {
         const lp = localPlayerRef.current;
         if (!lp.crouching && (keysRef.current['ShiftLeft'] || keysRef.current['ShiftRight'])) {
-          lp.slideBoost = 0.38; // CODM tactical slide burst!
+          lp.slideBoost = 0.48; // CODM tactical sprint slide!
         }
         lp.crouching = !lp.crouching;
-      } else if (e.code === 'Digit1') setWeaponId('m4a1');
-      else if (e.code === 'Digit2') setWeaponId('dlq33');
-      else if (e.code === 'Digit3') setWeaponId('qq9');
-      else if (e.code === 'Digit4') setWeaponId('by15');
+      } else if (e.code === 'Digit1' && practiceModeRef.current?.kind !== 'gun-game') setWeaponId('m4a1');
+      else if (e.code === 'Digit2' && practiceModeRef.current?.kind !== 'gun-game') setWeaponId('dlq33');
+      else if (e.code === 'Digit3' && practiceModeRef.current?.kind !== 'gun-game') setWeaponId('qq9');
+      else if (e.code === 'Digit4' && practiceModeRef.current?.kind !== 'gun-game') setWeaponId('by15');
+      else if (e.code === 'Digit5') triggerKillstreak('uav');
+      else if (e.code === 'Digit6') triggerKillstreak('boost');
+      else if (e.code === 'Digit7') triggerKillstreak('airstrike');
       else if (e.code === 'Tab') {
         e.preventDefault();
         setShowScoreboard(true);
@@ -752,24 +1031,109 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     });
     resizeObserver.observe(container);
 
-    // Pre-allocated math objects for 0 GC inside animation loop
-    const raycaster = new THREE.Raycaster();
-    const rayOrigin = new THREE.Vector3();
-    const rayDir = new THREE.Vector3();
-    const muzzleWorldPos = new THREE.Vector3();
-    const targetHitMeshes: THREE.Object3D[] = [];
+    const detonateAtPoint = (kind: CodmGrenadeId, pos: THREE.Vector3) => {
+      const lp = localPlayerRef.current;
+      playCodmGrenadeSfx(kind, mutedRef.current);
 
-    const spawnTracerLine = (from: THREE.Vector3, to: THREE.Vector3, colorHex: number) => {
-      const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-      const mat = new THREE.LineBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
-      const line = new THREE.Line(geo, mat);
-      scene.add(line);
-      activeTracers.push({ line, expiresAt: performance.now() + 115 });
+      if (kind === 'frag') {
+        const geo = new THREE.SphereGeometry(0.9, 14, 14);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.78 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(pos);
+        scene.add(mesh);
+        blastEffects.push({
+          mesh,
+          expiresAt: performance.now() + 380,
+          expandSpeed: 18,
+          kind: 'frag',
+          pos: pos.clone(),
+        });
+
+        let hitAny = false;
+        let killedAny = false;
+        for (const bot of remotePlayersRef.current.values()) {
+          if (!bot.alive) continue;
+          if (lp.team !== 'FFA' && bot.team === lp.team) continue;
+          const dist = Math.hypot(bot.x - pos.x, bot.y + 1 - pos.y, bot.z - pos.z);
+          if (dist < 10.5) {
+            const dmg = Math.round(145 * Math.max(0.25, 1 - dist / 11));
+            bot.hp = Math.max(0, bot.hp - dmg);
+            hitAny = true;
+            if (bot.hp <= 0) {
+              bot.alive = false;
+              bot.deaths = (bot.deaths ?? 0) + 1;
+              bot.aiRespawnAt = Date.now() + 3000;
+              killedAny = true;
+              registerLocalKillStreak(false, bot.username, bot.team, weaponIdRef.current);
+            }
+          }
+        }
+        if (hitAny) {
+          playCodmHitmarker(false, killedAny, mutedRef.current);
+          setHitmarker({ active: true, headshot: false, killed: killedAny });
+          window.setTimeout(() => setHitmarker({ active: false, headshot: false, killed: false }), 180);
+        }
+      } else if (kind === 'smoke') {
+        const geo = new THREE.SphereGeometry(4.6, 16, 16);
+        const mat = new THREE.MeshStandardMaterial({
+          color: 0xcbd5e1,
+          transparent: true,
+          opacity: 0.64,
+          roughness: 1,
+          depthWrite: false,
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(pos).setY(pos.y + 1.6);
+        scene.add(mesh);
+        blastEffects.push({
+          mesh,
+          expiresAt: performance.now() + 9000,
+          expandSpeed: 0.45,
+          kind: 'smoke',
+          pos: pos.clone(),
+        });
+        smokeClouds.push({
+          x: pos.x,
+          y: pos.y + 1.6,
+          z: pos.z,
+          radius: 5.5,
+          expiresAt: performance.now() + 9000,
+        });
+      } else {
+        const geo = new THREE.SphereGeometry(0.7, 12, 12);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xfef9c3, transparent: true, opacity: 0.92 });
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.copy(pos);
+        scene.add(mesh);
+        blastEffects.push({
+          mesh,
+          expiresAt: performance.now() + 300,
+          expandSpeed: 22,
+          kind: 'flash',
+          pos: pos.clone(),
+        });
+        const stunUntil = Date.now() + 3800;
+        for (const bot of remotePlayersRef.current.values()) {
+          if (!bot.alive) continue;
+          if (lp.team !== 'FFA' && bot.team === lp.team) continue;
+          const dist = Math.hypot(bot.x - pos.x, bot.z - pos.z);
+          if (dist < 13) {
+            bot.aiStunUntil = stunUntil;
+          }
+        }
+        const playerDist = Math.hypot(lp.x - pos.x, lp.z - pos.z);
+        if (playerDist < 11) {
+          setFlashbangAlpha(0.75);
+          window.setTimeout(() => setFlashbangAlpha(0), 650);
+        }
+      }
     };
 
     const fireWeapon = () => {
       const lp = localPlayerRef.current;
       const wid = weaponIdRef.current;
+      const opticSpec = CODM_OPTICS[opticIdRef.current];
+      const muzzleSpec = CODM_MUZZLES[muzzleIdRef.current];
       const spec = CODM_WEAPONS[wid];
       const curAmmo = ammoRef.current[wid];
       const now = performance.now();
@@ -782,8 +1146,8 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       }
 
       lp.lastFiredAt = now;
-      lp.muzzleFlashUntil = now + 55;
-      lp.recoilPitch = Math.min(0.14, lp.recoilPitch + spec.recoilKick);
+      lp.muzzleFlashUntil = now + (muzzleSpec.silenced ? 35 : 55);
+      lp.recoilPitch = Math.min(0.14, lp.recoilPitch + spec.recoilKick * muzzleSpec.recoilMult);
       if (!spec.auto) lp.fireHeld = false;
 
       // Consume 1 round
@@ -791,7 +1155,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         ...prev,
         [wid]: { ...prev[wid], mag: Math.max(0, prev[wid].mag - 1) },
       }));
-      playCodmGunshot(wid, mutedRef.current);
+      playCodmGunshot(wid, mutedRef.current, muzzleSpec.silenced);
 
       // Update camera world matrices & grab muzzle world pos
       camera.updateMatrixWorld();
@@ -808,7 +1172,8 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         }
       }
 
-      const spread = isAdsRef.current ? spec.spreadAds : spec.spreadHip;
+      const spread = (isAdsRef.current ? spec.spreadAds : spec.spreadHip) * opticSpec.spreadMult;
+      const effectiveRange = spec.range + muzzleSpec.rangeBonus;
       const claimedHits: Array<{ targetSocketId: string; headshot: boolean }> = [];
 
       for (let p = 0; p < spec.pellets; p++) {
@@ -822,7 +1187,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         const wallDist = raycastMapGeometry(
           { x: rayOrigin.x, y: rayOrigin.y, z: rayOrigin.z },
           { x: rayDir.x, y: rayDir.y, z: rayDir.z },
-          spec.range
+          effectiveRange
         );
 
         let endDist = wallDist;
@@ -881,40 +1246,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             bot.deaths = (bot.deaths ?? 0) + 1;
             bot.aiRespawnAt = Date.now() + 3000;
             wasKill = true;
-            setKillFeed((prev) =>
-              [
-                {
-                  id: `${Date.now()}-${Math.random()}`,
-                  killerName: studioUser?.username || 'You',
-                  killerTeam: lp.team,
-                  victimName: bot.username,
-                  victimTeam: bot.team,
-                  weaponId: wid,
-                  headshot: claim.headshot,
-                  timestamp: Date.now(),
-                },
-                ...prev,
-              ].slice(0, 5)
-            );
-            setPracticeMode((prev) => {
-              if (!prev) return prev;
-              const nextKills = prev.localKills + 1;
-              const nextA = prev.mode === 'team' ? prev.teamAScore + 1 : prev.teamAScore;
-              const won =
-                (prev.mode === 'team' && nextA >= 20) ||
-                (prev.mode === 'solo' && nextKills >= 20);
-              return {
-                ...prev,
-                localKills: nextKills,
-                localScore: prev.localScore + (claim.headshot ? 150 : 100),
-                teamAScore: nextA,
-                winnerText: won
-                  ? prev.mode === 'team'
-                    ? 'TEAM A (NORTH FORT) VICTORY! 20 Kills Reached!'
-                    : `SOLO CHAMPION! ${nextKills} Kills Reached!`
-                  : prev.winnerText,
-              };
-            });
+            registerLocalKillStreak(claim.headshot, bot.username, bot.team, wid);
           }
         }
         if (dealtHit) {
@@ -935,16 +1267,27 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
     let lastHudSync = 0;
 
     const animate = (now: number) => {
+      rafId = requestAnimationFrame(animate);
+      if (document.hidden) {
+        lastTime = now;
+        return;
+      }
       const dt = Math.min(0.05, (now - lastTime) / 1000);
       lastTime = now;
       const lp = localPlayerRef.current;
 
-      // Switch 3D viewmodel if player changed gun
-      if (weaponIdRef.current !== currentVmWeaponId) {
+      // Switch 3D viewmodel if player changed weapon or Gunsmith optic/silencer
+      if (
+        weaponIdRef.current !== currentVmWeaponId ||
+        opticIdRef.current !== currentVmOptic ||
+        muzzleIdRef.current !== currentVmMuzzle
+      ) {
         vmHolder.remove(currentVm.group);
         currentVm.dispose();
         currentVmWeaponId = weaponIdRef.current;
-        currentVm = createWeaponViewModel(currentVmWeaponId);
+        currentVmOptic = opticIdRef.current;
+        currentVmMuzzle = muzzleIdRef.current;
+        currentVm = createWeaponViewModel(currentVmWeaponId, currentVmOptic, currentVmMuzzle);
         vmHolder.add(currentVm.group);
       }
 
@@ -954,6 +1297,93 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       world.reactorRingB.rotation.y -= dt * 1.15;
       world.reactorRingB.rotation.z += dt * 0.4;
       world.radarDishGroup.rotation.y += dt * 0.55;
+
+      // Spawn Queued Grenades
+      while (grenadeThrowQueueRef.current.length > 0) {
+        const gKind = grenadeThrowQueueRef.current.shift()!;
+        const gSpec = CODM_GRENADES[gKind];
+        const gGeo = new THREE.SphereGeometry(0.14, 10, 10);
+        const gMat = new THREE.MeshStandardMaterial({
+          color: gSpec.colorHex,
+          emissive: gSpec.colorHex,
+          emissiveIntensity: 0.45,
+        });
+        const gMesh = new THREE.Mesh(gGeo, gMat);
+        const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion).normalize();
+        const startPos = camera.position.clone().addScaledVector(dir, 0.7);
+        gMesh.position.copy(startPos);
+        scene.add(gMesh);
+        activeGrenades.push({
+          kind: gKind,
+          mesh: gMesh,
+          pos: startPos,
+          vel: dir.multiplyScalar(17).add(new THREE.Vector3(0, 4.8, 0)),
+          detonateAt: now + gSpec.fuseMs,
+        });
+      }
+
+      // Update In-Flight Grenades
+      for (let i = activeGrenades.length - 1; i >= 0; i--) {
+        const g = activeGrenades[i];
+        g.vel.y -= 18 * dt;
+        g.pos.addScaledVector(g.vel, dt);
+        const gFloor = sampleSupportingFloorY(g.pos.x, g.pos.y, g.pos.z) + 0.14;
+        if (g.pos.y < gFloor) {
+          g.pos.y = gFloor;
+          g.vel.y = Math.abs(g.vel.y) * 0.42;
+          g.vel.x *= 0.72;
+          g.vel.z *= 0.72;
+        }
+        g.mesh.position.copy(g.pos);
+        if (now >= g.detonateAt) {
+          const blastPos = g.pos.clone();
+          scene.remove(g.mesh);
+          g.mesh.geometry.dispose();
+          (g.mesh.material as THREE.Material).dispose();
+          activeGrenades.splice(i, 1);
+          detonateAtPoint(g.kind, blastPos);
+        }
+      }
+
+      // Process Airstrike Killstreak Salvo
+      if (airstrikeQueueRef.current > 0 && now - lastAirstrikeDropAt > 260) {
+        lastAirstrikeDropAt = now;
+        airstrikeQueueRef.current -= 1;
+        const targets = Array.from(remotePlayersRef.current.values()).filter(
+          (b) => b.alive && (lp.team === 'FFA' || b.team !== lp.team)
+        );
+        const chosen = targets.length > 0 ? targets[Math.floor(Math.random() * targets.length)] : null;
+        const strikePos = chosen
+          ? new THREE.Vector3(
+              chosen.x + (Math.random() - 0.5) * 4,
+              chosen.y + 0.6,
+              chosen.z + (Math.random() - 0.5) * 4
+            )
+          : new THREE.Vector3((Math.random() - 0.5) * 24, 1, (Math.random() - 0.5) * 24);
+        spawnTracerLine(
+          new THREE.Vector3(strikePos.x, strikePos.y + 38, strikePos.z),
+          strikePos,
+          0xf97316
+        );
+        detonateAtPoint('frag', strikePos);
+      }
+
+      // Update Blast/Smoke VFX
+      for (let i = blastEffects.length - 1; i >= 0; i--) {
+        const fx = blastEffects[i];
+        fx.mesh.scale.addScalar(fx.expandSpeed * dt);
+        if (now >= fx.expiresAt) {
+          scene.remove(fx.mesh);
+          fx.mesh.geometry.dispose();
+          (fx.mesh.material as THREE.Material).dispose();
+          blastEffects.splice(i, 1);
+        }
+      }
+
+      // Prune expired smoke clouds
+      for (let i = smokeClouds.length - 1; i >= 0; i--) {
+        if (now >= smokeClouds[i].expiresAt) smokeClouds.splice(i, 1);
+      }
 
       // Respawn check in practice mode
       if (!lp.alive && practiceModeRef.current && Date.now() >= lp.respawnAt) {
@@ -970,7 +1400,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         lp.alive = true;
       }
 
-      // Movement Simulation
+      // Movement Simulation (including Slide & Killstreak Overdrive Boost!)
       const wid = weaponIdRef.current;
       const spec = CODM_WEAPONS[wid];
       const keys = keysRef.current;
@@ -987,9 +1417,11 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         }
         const sprinting = (keys['ShiftLeft'] || keys['ShiftRight']) && moveFwd > 0.2 && !isAdsRef.current;
         if (lp.slideBoost > 0) lp.slideBoost = Math.max(0, lp.slideBoost - dt);
+        const boostMult = Date.now() < streakRewardsRef.current.boostUntil ? 1.3 : 1.0;
         const speed =
-          (lp.slideBoost > 0 ? 13.5 : sprinting ? 9.8 : lp.crouching ? 4.3 : 7.0) *
+          (lp.slideBoost > 0 ? 14.5 : sprinting ? 9.8 : lp.crouching ? 4.3 : 7.0) *
           spec.moveSpeedMult *
+          boostMult *
           (isAdsRef.current ? 0.72 : 1);
 
         const sinY = Math.sin(lp.yaw);
@@ -1019,7 +1451,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
           lp.onGround = false;
         }
 
-        const pHeight = lp.crouching ? 1.25 : 1.75;
+        const pHeight = lp.crouching || lp.slideBoost > 0 ? 1.15 : 1.75;
         const colRes = resolvePlayerWorldCollision(lp, 0.44, pHeight);
         if (colRes.hitCeiling && lp.vy > 0) {
           lp.vy = -0.5;
@@ -1036,13 +1468,15 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
 
       // Recoil recovery & Camera update
       lp.recoilPitch = Math.max(0, lp.recoilPitch - dt * 0.14);
-      const eyeHeight = lp.crouching ? 1.08 : 1.56;
+      const eyeHeight = lp.slideBoost > 0 ? 0.85 : lp.crouching ? 1.08 : 1.56;
       camera.position.set(lp.x, lp.y + eyeHeight, lp.z);
       camera.rotation.y = lp.yaw;
       camera.rotation.x = Math.max(-1.45, Math.min(1.45, lp.pitch + lp.recoilPitch));
 
-      // Smooth ADS FOV zoom
-      const targetFov = isAdsRef.current ? spec.adsFov : 75;
+      // Smooth ADS FOV zoom (respects Gunsmith 4x Scope & Red Dot!)
+      const opticSpec = CODM_OPTICS[opticIdRef.current];
+      const baseAdsFov = Math.max(18, spec.adsFov + opticSpec.adsFovDelta);
+      const targetFov = isAdsRef.current ? baseAdsFov : 75;
       if (Math.abs(camera.fov - targetFov) > 0.15) {
         camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14);
         camera.updateProjectionMatrix();
@@ -1061,15 +1495,16 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       currentVm.group.position.z += (targetVmZ - currentVm.group.position.z) * Math.min(1, dt * 18);
       currentVm.group.rotation.x = reloadingRef.current ? -0.65 : lp.recoilPitch * 1.6;
       currentVm.muzzleFlash.visible = now < lp.muzzleFlashUntil;
-      // Hide 3D gun mesh inside sniper scope glass overlay
-      currentVm.group.visible = !(isAdsRef.current && wid === 'dlq33');
+      // Hide 3D gun mesh inside sniper or 4x tactical scope glass overlay
+      currentVm.group.visible = !(isAdsRef.current && (wid === 'dlq33' || opticIdRef.current === 'scope-4x'));
 
-      // Offline Practice Bot AI Tick
+      // Offline Practice Bot AI Tick (respects Flashbang Stun + Smoke Cover!)
       if (practiceModeRef.current && !practiceModeRef.current.winnerText) {
+        const curDateMs = Date.now();
         for (const bot of remotePlayersRef.current.values()) {
           if (!bot.isBot) continue;
           if (!bot.alive) {
-            if (bot.aiRespawnAt && Date.now() >= bot.aiRespawnAt) {
+            if (bot.aiRespawnAt && curDateMs >= bot.aiRespawnAt) {
               const sp =
                 bot.team === 'A'
                   ? TEAM_A_SPAWNS[Math.floor(Math.random() * TEAM_A_SPAWNS.length)]
@@ -1086,10 +1521,13 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             continue;
           }
 
+          if (bot.aiStunUntil && curDateMs < bot.aiStunUntil) {
+            continue;
+          }
+
           bot.aiTimer = (bot.aiTimer ?? 0) - dt;
           if ((bot.aiTimer ?? 0) <= 0) {
             bot.aiTimer = 1.4 + Math.random() * 1.8;
-            // Bias bots toward reactor center or opponent
             const toCenterAngle = Math.atan2(-bot.x, -bot.z);
             bot.aiPatrolYaw = toCenterAngle + (Math.random() - 0.5) * 1.6;
           }
@@ -1102,9 +1540,14 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
           bot.y += (bFloor - bot.y) * Math.min(1, dt * 10);
           resolvePlayerWorldCollision(bot, 0.44, 1.75);
 
-          // Bot shoots local player if enemy & has clean line of sight within 38m
+          // Bot shoots local player if enemy & clean LOS not inside Smoke cloud
           const isEnemy = lp.team === 'FFA' || bot.team !== lp.team;
-          if (isEnemy && lp.alive) {
+          const obscuredBySmoke = smokeClouds.some(
+            (sc) =>
+              Math.hypot(bot.x - sc.x, bot.z - sc.z) < sc.radius ||
+              Math.hypot(lp.x - sc.x, lp.z - sc.z) < sc.radius
+          );
+          if (isEnemy && lp.alive && !obscuredBySmoke) {
             const dx = lp.x - bot.x;
             const dy = lp.y + 1.2 - (bot.y + 1.4);
             const dz = lp.z - bot.z;
@@ -1132,7 +1575,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                   x: bot.x,
                   z: bot.z,
                   team: bot.team,
-                  expiresAt: Date.now() + 2200,
+                  expiresAt: curDateMs + 2200,
                 });
 
                 if (Math.random() < Math.max(0.22, 0.55 - dist * missSpread * 0.05)) {
@@ -1147,7 +1590,8 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                   window.setTimeout(() => setDamageFlash(false), 140);
                   if (lp.hp <= 0) {
                     lp.alive = false;
-                    lp.respawnAt = Date.now() + 3000;
+                    lp.respawnAt = curDateMs + 3000;
+                    setKillStreak(0);
                     setPracticeMode((prev) =>
                       prev
                         ? {
@@ -1218,7 +1662,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         });
       }
 
-      // Update React HUD & Tactical Minimap @ ~10Hz
+      // Update React HUD & Tactical Minimap + UAV Radar @ ~10Hz
       if (now - lastHudSync > 100) {
         lastHudSync = now;
         const zone = detectCodmZone(lp.x, lp.y, lp.z);
@@ -1231,6 +1675,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
           zone,
           stimReadyIn: stimCd,
           respawnIn: respCd,
+          sliding: lp.slideBoost > 0,
         });
 
         // Draw 2D Tactical Minimap
@@ -1245,34 +1690,34 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             ctx.fillStyle = '#09111f';
             ctx.fillRect(0, 0, S, S);
 
-            // Team A North Fort
             ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
             ctx.fillRect(0, 0, S, toMy(-36));
-            // Team B South Bunker
             ctx.fillStyle = 'rgba(244, 63, 94, 0.22)';
             ctx.fillRect(0, toMy(36), S, S - toMy(36));
-            // Zone 1 Solar Farm
             ctx.fillStyle = 'rgba(59, 130, 246, 0.14)';
             ctx.fillRect(0, toMy(-36), toMx(-16), toMy(36) - toMy(-36));
-            // Zone 2 Reactor
             ctx.fillStyle = 'rgba(34, 211, 238, 0.18)';
             ctx.fillRect(toMx(-16), toMy(-36), toMx(16) - toMx(-16), toMy(36) - toMy(-36));
-            // Zone 3 Cargo Docks
             ctx.fillStyle = 'rgba(245, 158, 11, 0.16)';
             ctx.fillRect(toMx(16), toMy(-36), S - toMx(16), toMy(36) - toMy(-36));
-            // Zone 4 Metro Underground dashed ring
             ctx.strokeStyle = 'rgba(168, 85, 247, 0.6)';
             ctx.setLineDash([3, 3]);
             ctx.strokeRect(toMx(-40), toMy(-36), toMx(40) - toMx(-40), toMy(36) - toMy(-36));
             ctx.setLineDash([]);
 
-            // Teammates (cyan) & UAV / Gunfire Enemy Blips (red)
+            const uavOnline = Date.now() < streakRewardsRef.current.uavUntil;
             for (const p of remotePlayersRef.current.values()) {
               if (!p.alive) continue;
-              if (lp.team !== 'FFA' && p.team === lp.team) {
+              const isTeammate = lp.team !== 'FFA' && p.team === lp.team;
+              if (isTeammate) {
                 ctx.fillStyle = '#38bdf8';
                 ctx.beginPath();
                 ctx.arc(toMx(p.x), toMy(p.z), 3.2, 0, Math.PI * 2);
+                ctx.fill();
+              } else if (uavOnline) {
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath();
+                ctx.arc(toMx(p.x), toMy(p.z), 4.0, 0, Math.PI * 2);
                 ctx.fill();
               }
             }
@@ -1309,7 +1754,6 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       }
 
       renderer.render(scene, camera);
-      rafId = requestAnimationFrame(animate);
     };
 
     rafId = requestAnimationFrame(animate);
@@ -1334,6 +1778,16 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
         t.line.geometry.dispose();
         (t.line.material as THREE.Material).dispose();
       }
+      for (const g of activeGrenades) {
+        scene.remove(g.mesh);
+        g.mesh.geometry.dispose();
+        (g.mesh.material as THREE.Material).dispose();
+      }
+      for (const fx of blastEffects) {
+        scene.remove(fx.mesh);
+        fx.mesh.geometry.dispose();
+        (fx.mesh.material as THREE.Material).dispose();
+      }
       for (const sm of soldierMeshes.values()) {
         scene.remove(sm.group);
         sm.dispose();
@@ -1346,7 +1800,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
       renderer.dispose();
       container.innerHTML = '';
     };
-  }, [inCombat, sendWsEvent, triggerReload, triggerStim, studioUser?.username]);
+  }, [inCombat, sendWsEvent, triggerReload, triggerStim, triggerGrenadeThrow, triggerKillstreak, registerLocalKillStreak]);
 
   const toggleFullscreen = async () => {
     const el = stageWrapperRef.current;
@@ -1492,12 +1946,27 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             />
           )}
 
-          {/* DL-Q33 Sniper Scope Overlay when ADS */}
-          {isAds && weaponId === 'dlq33' && (
+          {/* Flashbang Whiteout Veil */}
+          {flashbangAlpha > 0 && (
+            <div
+              className="pointer-events-none absolute inset-0 bg-white transition-opacity duration-500"
+              style={{ opacity: flashbangAlpha }}
+            />
+          )}
+
+          {/* Killstreak / Gun Game Notification Banner */}
+          {streakBanner && (
+            <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 px-4 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black text-xs uppercase tracking-wider shadow-lg">
+              {streakBanner}
+            </div>
+          )}
+
+          {/* DL-Q33 Sniper or 4x Tactical Scope Overlay when ADS */}
+          {isAds && (weaponId === 'dlq33' || opticId === 'scope-4x') && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div
                 className="w-[340px] h-[340px] sm:w-[440px] sm:h-[440px] rounded-full border-4 border-slate-950 relative"
-                style={{ boxShadow: '0 0 0 9999px rgba(4,7,14,0.94)' }}
+                style={{ boxShadow: '0 0 0 9999px rgba(4,7,14,0.92)' }}
               >
                 <div className="absolute inset-x-0 top-1/2 h-[1px] bg-cyan-400/70" />
                 <div className="absolute inset-y-0 left-1/2 w-[1px] bg-cyan-400/70" />
@@ -1507,10 +1976,10 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
           )}
 
           {/* Center Reticle + Hitmarker */}
-          {(!isAds || weaponId !== 'dlq33') && (
+          {(!isAds || (weaponId !== 'dlq33' && opticId !== 'scope-4x')) && (
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
               <div className="relative flex items-center justify-center">
-                <div className="w-1.5 h-1.5 rounded-full bg-cyan-300 shadow" />
+                <div className={`w-1.5 h-1.5 rounded-full shadow ${opticId === 'red-dot' ? 'bg-rose-400' : 'bg-cyan-300'}`} />
                 <div
                   className={`absolute w-5 h-[1.5px] -left-6 bg-white/80 transition-all ${
                     isAds ? 'opacity-30 -left-3' : ''
@@ -1558,7 +2027,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
           >
             <canvas ref={minimapCanvasRef} width={160} height={160} className="rounded-lg block" />
             <div className="text-[9px] font-bold tracking-wider uppercase text-slate-300 mt-1 text-center">
-              Tactical Radar • All 6 Zones
+              {nowMs < streakRewards.uavUntil ? 'UAV RADAR ACTIVE • LIVE SCAN' : 'Tactical Radar • All 6 Zones'}
             </div>
           </div>
 
@@ -1567,7 +2036,17 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 rounded-xl border border-slate-700/90 px-4 py-2 flex items-center gap-4"
             style={{ backgroundColor: 'rgba(9, 15, 28, 0.88)' }}
           >
-            {(activeRoom?.mode || practiceMode?.mode) === 'team' ? (
+            {practiceMode?.kind === 'gun-game' ? (
+              <>
+                <div className="text-xs font-bold text-fuchsia-300 uppercase">GUN GAME</div>
+                <div className="px-2.5 py-1 rounded bg-slate-800 border border-slate-700 text-xs font-mono font-bold text-amber-300">
+                  Tier {Math.min(practiceMode.gunTier + 1, GUN_GAME_ORDER.length)}/{GUN_GAME_ORDER.length}
+                </div>
+                <div className="text-xs font-mono font-bold text-white">
+                  {formatClock(matchRemainingSec)}
+                </div>
+              </>
+            ) : (activeRoom?.mode || practiceMode?.mode) === 'team' ? (
               <>
                 <div className="text-center">
                   <div className="text-[10px] font-bold text-sky-400 uppercase">Team A • Fort</div>
@@ -1629,19 +2108,26 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
             ))}
           </div>
 
-          {/* BOTTOM-LEFT: Zone Banner, HP & Armor + Tactical Stim */}
+          {/* BOTTOM-LEFT: Zone Banner, HP & Armor + Tactical Stim + Killstreak Dock */}
           <div
-            className="pointer-events-none absolute bottom-3 left-3 rounded-xl border border-slate-700/90 p-3 w-72 space-y-2"
-            style={{ backgroundColor: 'rgba(9, 15, 28, 0.88)' }}
+            className="absolute bottom-3 left-3 rounded-xl border border-slate-700/90 p-3 w-76 space-y-2"
+            style={{ backgroundColor: 'rgba(9, 15, 28, 0.9)' }}
           >
-            <div>
-              <div
-                className="text-[11px] font-extrabold tracking-wider uppercase"
-                style={{ color: currentZoneInfo.color }}
-              >
-                {currentZoneInfo.name}
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div
+                  className="text-[11px] font-extrabold tracking-wider uppercase truncate"
+                  style={{ color: currentZoneInfo.color }}
+                >
+                  {currentZoneInfo.name}
+                </div>
+                <div className="text-[10px] text-slate-400 truncate">{currentZoneInfo.subtitle}</div>
               </div>
-              <div className="text-[10px] text-slate-400">{currentZoneInfo.subtitle}</div>
+              {hudStats.sliding && (
+                <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[9px] font-black uppercase">
+                  SLIDE
+                </span>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -1660,28 +2146,77 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
               <div className="h-1.5 rounded-full bg-slate-800 overflow-hidden">
                 <div
                   className="h-full bg-sky-400 transition-all"
-                  style={{ width: `${(hudStats.armor / 50) * 100}%` }}
+                  style={{ width: `${Math.min(100, (hudStats.armor / 100) * 100)}%` }}
                 />
               </div>
             </div>
 
+            {/* Killstreaks: 3=UAV, 5=Speed/Armor, 7=Airstrike */}
+            <div className="grid grid-cols-3 gap-1 pt-0.5">
+              <button
+                type="button"
+                disabled={!streakRewards.uavReady}
+                onClick={() => triggerKillstreak('uav')}
+                className={`px-1.5 py-1 rounded text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                  streakRewards.uavReady
+                    ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                    : nowMs < streakRewards.uavUntil
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-500'
+                }`}
+                title="3 Killstreak: UAV Radar [Key 5]"
+              >
+                <Radar className="w-3 h-3" /> 5.UAV
+              </button>
+              <button
+                type="button"
+                disabled={!streakRewards.boostReady}
+                onClick={() => triggerKillstreak('boost')}
+                className={`px-1.5 py-1 rounded text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                  streakRewards.boostReady
+                    ? 'bg-sky-500 border-sky-400 text-slate-950'
+                    : nowMs < streakRewards.boostUntil
+                      ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
+                      : 'bg-slate-900 border-slate-800 text-slate-500'
+                }`}
+                title="5 Killstreak: Armor & Speed Boost [Key 6]"
+              >
+                <Sparkles className="w-3 h-3" /> 6.Boost
+              </button>
+              <button
+                type="button"
+                disabled={!streakRewards.airstrikeReady}
+                onClick={() => triggerKillstreak('airstrike')}
+                className={`px-1.5 py-1 rounded text-[10px] font-bold border flex items-center justify-center gap-1 ${
+                  streakRewards.airstrikeReady
+                    ? 'bg-amber-500 border-amber-400 text-slate-950'
+                    : 'bg-slate-900 border-slate-800 text-slate-500'
+                }`}
+                title="7 Killstreak: Tactical Airstrike [Key 7]"
+              >
+                <Flame className="w-3 h-3" /> 7.Strike
+              </button>
+            </div>
+
             <div className="flex items-center justify-between text-[10px] text-slate-400 pt-0.5">
-              <span>[C] Slide/Crouch · [Shift] Sprint</span>
+              <span>Streak: {killStreak} · [Shift+C] Slide</span>
               <span className={hudStats.stimReadyIn === 0 ? 'text-emerald-300 font-bold' : 'text-slate-500'}>
                 [E] Stim {hudStats.stimReadyIn === 0 ? 'READY' : `${hudStats.stimReadyIn}s`}
               </span>
             </div>
           </div>
 
-          {/* BOTTOM-RIGHT: Weapon Card + Ammo + Loadout Switcher */}
+          {/* BOTTOM-RIGHT: Weapon Card + Ammo + Grenades + Loadout Switcher */}
           <div
-            className="absolute bottom-3 right-3 rounded-xl border border-slate-700/90 p-3 w-72 space-y-2"
-            style={{ backgroundColor: 'rgba(9, 15, 28, 0.88)' }}
+            className="absolute bottom-3 right-3 rounded-xl border border-slate-700/90 p-3 w-76 space-y-2"
+            style={{ backgroundColor: 'rgba(9, 15, 28, 0.9)' }}
           >
             <div className="flex items-center justify-between">
               <div>
                 <div className="text-xs font-extrabold text-white">{currentSpec.name}</div>
-                <div className="text-[10px] text-slate-400">{currentSpec.role}</div>
+                <div className="text-[10px] text-slate-400">
+                  {CODM_OPTICS[opticId].name} · {CODM_MUZZLES[muzzleId].name}
+                </div>
               </div>
               <div className="text-right font-mono">
                 <div className="text-xl font-black text-cyan-300 leading-none">
@@ -1694,22 +2229,52 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-4 gap-1">
-              {WEAPON_ORDER.map((wid, i) => (
-                <button
-                  key={wid}
-                  type="button"
-                  onClick={() => setWeaponId(wid)}
-                  className={`px-1.5 py-1 rounded text-[10px] font-bold uppercase border transition-colors ${
-                    weaponId === wid
-                      ? 'bg-cyan-500 border-cyan-400 text-slate-950'
-                      : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
-                  }`}
-                >
-                  {i + 1}.{wid.toUpperCase()}
-                </button>
-              ))}
+            {/* Grenade Belt */}
+            <div className="grid grid-cols-3 gap-1">
+              {GRENADE_ORDER.map((gk) => {
+                const gs = CODM_GRENADES[gk];
+                const cnt = grenadeCounts[gk];
+                return (
+                  <button
+                    key={gk}
+                    type="button"
+                    onClick={() => setActiveGrenade(gk)}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold border flex items-center justify-between ${
+                      activeGrenade === gk
+                        ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                    title={`Select ${gs.name} [G to Throw, V to Cycle]`}
+                  >
+                    <span>{gs.short}</span>
+                    <span className="font-mono">×{cnt}</span>
+                  </button>
+                );
+              })}
             </div>
+
+            {practiceMode?.kind !== 'gun-game' ? (
+              <div className="grid grid-cols-4 gap-1">
+                {WEAPON_ORDER.map((wid, i) => (
+                  <button
+                    key={wid}
+                    type="button"
+                    onClick={() => setWeaponId(wid)}
+                    className={`px-1.5 py-1 rounded text-[10px] font-bold uppercase border transition-colors ${
+                      weaponId === wid
+                        ? 'bg-cyan-500 border-cyan-400 text-slate-950'
+                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {i + 1}.{wid.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[10px] font-bold text-fuchsia-300 text-center bg-fuchsia-500/10 border border-fuchsia-500/30 rounded py-1">
+                Gun Game Auto-Progression Active • [G] Throw {CODM_GRENADES[activeGrenade].short}
+              </div>
+            )}
           </div>
 
           {/* Click to Lock Aim Banner */}
@@ -1744,11 +2309,11 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
               <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => startPracticeSession(practiceMode.vote, practiceMode.playerCount)}
+                  onClick={() => startPracticeSession(practiceMode.vote, practiceMode.playerCount, practiceMode.kind)}
                   className="px-5 py-2.5 rounded-xl bg-cyan-500 text-slate-950 font-bold text-sm hover:bg-cyan-400"
                 >
                   <RotateCcw className="w-4 h-4 inline mr-1.5" />
-                  Re-Run 5s Vote &amp; Match
+                  Play Again
                 </button>
                 <button
                   type="button"
@@ -1865,18 +2430,36 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                   →
                 </button>
               </div>
-              <div className="pointer-events-auto flex items-center gap-2">
+              <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const lp = localPlayerRef.current;
+                    if (!lp.crouching) lp.slideBoost = 0.48;
+                    lp.crouching = !lp.crouching;
+                  }}
+                  className="px-3 py-3 rounded-xl bg-slate-800/90 border border-sky-500/60 text-sky-200 text-xs font-bold"
+                >
+                  SLIDE
+                </button>
+                <button
+                  type="button"
+                  onClick={triggerGrenadeThrow}
+                  className="px-3 py-3 rounded-xl bg-amber-600/90 border border-amber-400 text-slate-950 text-xs font-black"
+                >
+                  {CODM_GRENADES[activeGrenade].short}
+                </button>
                 <button
                   type="button"
                   onClick={() => setIsAds((v) => !v)}
-                  className="px-4 py-3 rounded-xl bg-slate-800/90 border border-cyan-500/60 text-cyan-200 text-xs font-bold"
+                  className="px-3.5 py-3 rounded-xl bg-slate-800/90 border border-cyan-500/60 text-cyan-200 text-xs font-bold"
                 >
                   ADS
                 </button>
                 <button
                   type="button"
                   onClick={triggerReload}
-                  className="px-4 py-3 rounded-xl bg-slate-800/90 border border-slate-600 text-slate-200 text-xs font-bold"
+                  className="px-3.5 py-3 rounded-xl bg-slate-800/90 border border-slate-600 text-slate-200 text-xs font-bold"
                 >
                   RLD
                 </button>
@@ -1884,7 +2467,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                   type="button"
                   onPointerDown={() => { localPlayerRef.current.fireHeld = true; }}
                   onPointerUp={() => { localPlayerRef.current.fireHeld = false; }}
-                  className="px-6 py-4 rounded-xl bg-rose-600 border border-rose-400 text-white text-sm font-black"
+                  className="px-5 py-4 rounded-xl bg-rose-600 border border-rose-400 text-white text-sm font-black"
                 >
                   FIRE
                 </button>
@@ -2104,6 +2687,21 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                     </button>
                   </div>
 
+                  {isOfflineMode && (
+                    <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/40 flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-amber-200 font-semibold">
+                        Offline Mode Active — Practice vs Bots, Gunsmith, Killstreaks &amp; Gun Game work 100% offline! Online rooms require internet.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={enterOnlineMode}
+                        className="px-3 py-1 rounded-lg bg-emerald-500 text-slate-950 font-bold"
+                      >
+                        Go Online
+                      </button>
+                    </div>
+                  )}
+
                   {roomError && <p className="text-xs text-rose-400">{roomError}</p>}
 
                   {/* Create Room */}
@@ -2126,7 +2724,7 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                     </select>
                     <button
                       type="button"
-                      disabled={!wsConnected}
+                      disabled={!wsConnected || isOfflineMode}
                       onClick={() =>
                         sendWsEvent?.('codm:create_room', {
                           name: newRoomName,
@@ -2147,9 +2745,9 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                         <span>Reactor Alpha • Public Lobby (Ready)</span>
                         <button
                           type="button"
-                          disabled={!wsConnected}
+                          disabled={!wsConnected || isOfflineMode}
                           onClick={() => sendWsEvent?.('codm:join_room', { roomId: 'reactor-alpha' })}
-                          className="px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold text-xs hover:bg-cyan-400"
+                          className="px-3 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold text-xs hover:bg-cyan-400 disabled:opacity-45"
                         >
                           Join Lobby
                         </button>
@@ -2169,9 +2767,9 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                           </div>
                           <button
                             type="button"
-                            disabled={!wsConnected}
+                            disabled={!wsConnected || isOfflineMode}
                             onClick={() => sendWsEvent?.('codm:join_room', { roomId: r.id })}
-                            className="px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold text-xs hover:bg-cyan-400 shrink-0"
+                            className="px-3.5 py-1.5 rounded-lg bg-cyan-500 text-slate-950 font-bold text-xs hover:bg-cyan-400 shrink-0 disabled:opacity-45"
                           >
                             Join Room
                           </button>
@@ -2180,31 +2778,41 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                     )}
                   </div>
 
-                  {/* Instant Tactical Bot Squad Practice */}
+                  {/* Instant Tactical Bot Squad Practice + GUN GAME */}
                   <div className="pt-3 border-t border-slate-800 space-y-2">
                     <div className="text-xs font-bold text-slate-200 flex items-center gap-1.5">
                       <Zap className="w-4 h-4 text-amber-400" />
-                      Instant Practice vs AI Bots (Offline Test / Solo Warmup)
+                      Offline &amp; Practice Modes vs AI Bots
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                       <button
                         type="button"
-                        onClick={() => startPracticeSession('team', 8)}
+                        onClick={() => startPracticeSession('team', 8, 'team')}
                         className="px-3.5 py-2.5 rounded-xl bg-sky-500/15 border border-sky-500/40 text-sky-200 text-xs font-bold hover:bg-sky-500/25 text-left"
                       >
-                        <div>Team Squads (4v4 Bots · Even Rule)</div>
+                        <div>Team Squads (4v4)</div>
                         <div className="text-[10px] text-slate-400 font-normal">
-                          Runs 5s vote → Splits into North Fort vs South Bunker
+                          North Fort vs South Bunker
                         </div>
                       </button>
                       <button
                         type="button"
-                        onClick={() => startPracticeSession('solo', 7)}
+                        onClick={() => startPracticeSession('solo', 7, 'solo')}
                         className="px-3.5 py-2.5 rounded-xl bg-amber-500/15 border border-amber-500/40 text-amber-200 text-xs font-bold hover:bg-amber-500/25 text-left"
                       >
-                        <div>Solo Free-For-All (7 Players · Odd Rule)</div>
+                        <div>Solo Free-For-All</div>
                         <div className="text-[10px] text-slate-400 font-normal">
-                          Runs 5s vote → Solo FFA across all 6 zones
+                          6 Hostile Bots • All 6 Zones
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => startPracticeSession('solo', 7, 'gun-game')}
+                        className="px-3.5 py-2.5 rounded-xl bg-fuchsia-500/15 border border-fuchsia-500/40 text-fuchsia-200 text-xs font-bold hover:bg-fuchsia-500/25 text-left"
+                      >
+                        <div>Gun Game ({GUN_GAME_ORDER.length} Tiers)</div>
+                        <div className="text-[10px] text-slate-400 font-normal">
+                          Weapon upgrades every kill!
                         </div>
                       </button>
                     </div>
@@ -2213,13 +2821,39 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
               )}
             </div>
 
-            {/* RIGHT: Loadout Armory + 6-Zone Tactical Blueprint */}
+            {/* RIGHT: Rank XP + Gunsmith Loadout + 6-Zone Tactical Blueprint */}
             <div className="lg:col-span-5 space-y-4">
-              {/* Loadout Selector */}
+              {/* Persistent Rank & XP Banner */}
+              {(() => {
+                const rankInfo = getCodmRankInfo(rankXp);
+                return (
+                  <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Crown className="w-4 h-4" style={{ color: rankInfo.tier.color }} />
+                        <span className="text-xs font-black uppercase text-white">
+                          Rank: <span style={{ color: rankInfo.tier.color }}>{rankInfo.tier.name}</span>
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-bold text-cyan-300">
+                        {rankXp} XP {rankInfo.nextTier ? `/ ${rankInfo.nextTier.minXp}` : '(MAX)'}
+                      </span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-950 overflow-hidden border border-slate-800">
+                      <div
+                        className="h-full transition-all"
+                        style={{ width: `${rankInfo.progressPct}%`, backgroundColor: rankInfo.tier.color }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Gunsmith Loadout Selector */}
               <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4 space-y-3">
                 <div className="text-xs font-black text-white uppercase flex items-center gap-2">
-                  <Gamepad2 className="w-4 h-4 text-cyan-400" />
-                  Primary Weapon Loadout
+                  <Wrench className="w-4 h-4 text-cyan-400" />
+                  Gunsmith Loadout &amp; Attachments
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {WEAPON_ORDER.map((wid) => {
@@ -2244,6 +2878,48 @@ export const CodmArenaGame: React.FC<CodmArenaGameProps> = ({
                       </button>
                     );
                   })}
+                </div>
+
+                {/* Optic & Muzzle Slots */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-800">
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-400 uppercase mb-1">Optic Sight</div>
+                    <div className="space-y-1">
+                      {(Object.keys(CODM_OPTICS) as CodmOpticId[]).map((oid) => (
+                        <button
+                          key={oid}
+                          type="button"
+                          onClick={() => setOpticId(oid)}
+                          className={`w-full px-2.5 py-1.5 rounded-lg border text-left text-[11px] ${
+                            opticId === oid
+                              ? 'bg-cyan-500/20 border-cyan-400 text-cyan-200 font-bold'
+                              : 'bg-slate-950 border-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {CODM_OPTICS[oid].name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-bold text-slate-400 uppercase mb-1">Muzzle Barrel</div>
+                    <div className="space-y-1">
+                      {(Object.keys(CODM_MUZZLES) as CodmMuzzleId[]).map((mid) => (
+                        <button
+                          key={mid}
+                          type="button"
+                          onClick={() => setMuzzleId(mid)}
+                          className={`w-full px-2.5 py-1.5 rounded-lg border text-left text-[11px] ${
+                            muzzleId === mid
+                              ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 font-bold'
+                              : 'bg-slate-950 border-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {CODM_MUZZLES[mid].name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
 

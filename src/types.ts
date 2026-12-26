@@ -9,6 +9,7 @@ export type NavTab =
   | 'texture-maker'
   | 'thumbnail-maker'
   | 'auto-texture-gen'
+  | 'voxel-animator'
   | 'bloxd-studio'
   | 'code-studio'
   | 'screen-recorder'
@@ -423,3 +424,19 @@ export const STUDIO_TROPHIES: StudioTrophy[] = [
     xpReward: 100,
   },
 ];
+
+export interface SavedAnimationProject {
+  id: string;
+  title: string;
+  episodePart: string;
+  description: string;
+  durationSec: number;
+  startOffsetSec: number;
+  actorCount: number;
+  projectJson: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+  isBuiltin?: boolean;
+}
+

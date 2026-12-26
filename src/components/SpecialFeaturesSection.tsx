@@ -1,10 +1,16 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Clock, Gem, Layers, Lock, Upload } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Box, CheckCircle2, Clapperboard, Clock, Gem, Layers, Lock, Maximize2, Upload, UserRound, Wand2 } from 'lucide-react';
 import { RankDefinition, TextureGenApplication } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { canAccessTextureGenerator } from './AdminBadgeIcon';
 import { fileToCompressedJpegBase64 } from '../lib/imageResize';
 import { BloxdPackGeneratorPanel } from './BloxdPackGeneratorPanel';
+import { VoxelAnimationStudio } from './animator/VoxelAnimationStudio';
+import { AiVideoAnimatorStudio } from './animator/AiVideoAnimatorStudio';
+import { ImageTo3DConverter } from './ImageTo3DConverter';
+import { SkinConverterStudio } from './SkinConverterStudio';
+
+export type SpecialFeatureMode = 'texture-gen' | 'animator' | 'ai-animator' | '2d-to-3d' | 'skin-converter';
 
 interface SpecialFeaturesSectionProps {
   ranks: RankDefinition[];
@@ -12,6 +18,8 @@ interface SpecialFeaturesSectionProps {
   onTextureGenApplied: (app: TextureGenApplication) => void;
   getEditorCanvasDataUrl?: () => string | null;
   onOpenInTextureMaker?: (dataUrl: string, fileName: string) => void;
+  initialMode?: SpecialFeatureMode;
+  onOpenStandalone?: (mode: SpecialFeatureMode) => void;
 }
 
 export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
@@ -20,8 +28,15 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
   onTextureGenApplied,
   getEditorCanvasDataUrl,
   onOpenInTextureMaker,
+  initialMode = 'texture-gen',
+  onOpenStandalone,
 }) => {
   const { studioUser, authFetch } = useAuth();
+  const [featureMode, setFeatureMode] = useState<SpecialFeatureMode>(initialMode);
+
+  useEffect(() => {
+    setFeatureMode(initialMode);
+  }, [initialMode]);
 
   const [bloxdUsername, setBloxdUsername] = useState('');
   const [gemsAmount, setGemsAmount] = useState('1000');
@@ -89,33 +104,146 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0c1419]/92 backdrop-blur-md border border-emerald-900/60 rounded-xl p-5">
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-[#0c1419]/92 backdrop-blur-md border border-emerald-900/60 rounded-xl p-5">
         <div>
           <h2 className="text-xl font-bold text-slate-50 flex items-center gap-2">
-            <Layers className="w-5 h-5 text-emerald-400" />
-            Special Features · Auto Texture Generator
+            {featureMode === 'animator' ? (
+              <Clapperboard className="w-5 h-5 text-emerald-400" />
+            ) : featureMode === 'ai-animator' ? (
+              <Wand2 className="w-5 h-5 text-[#00e5ff]" />
+            ) : featureMode === '2d-to-3d' ? (
+              <Box className="w-5 h-5 text-[#00e5ff]" />
+            ) : featureMode === 'skin-converter' ? (
+              <UserRound className="w-5 h-5 text-[#00e5ff]" />
+            ) : (
+              <Layers className="w-5 h-5 text-emerald-400" />
+            )}
+            Special Features ·{' '}
+            {featureMode === 'animator'
+              ? '3D Voxel Animation Studio'
+              : featureMode === 'ai-animator'
+                ? 'AI Video Animator (Gemini Flash)'
+                : featureMode === '2d-to-3d'
+                  ? '2D to 3D (.GLB) Converter'
+                  : featureMode === 'skin-converter'
+                    ? 'Zayro Studio Skin Converter'
+                    : 'Auto Texture Generator'}
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
-            Exclusive Bloxd.io 1×1 Auto Texture Pack Generator for Owner, Admin, YouTuber & Texture Generator ranks
+            {featureMode === 'animator'
+              ? 'Blank multi-track 3D Voxel & Bloxd.io Animator — upload characters, maps & audio to animate'
+              : featureMode === 'ai-animator'
+                ? 'Upload Minecraft textures & skins, describe a story, and direct an AI 3D movie with Gemini Flash'
+                : featureMode === '2d-to-3d'
+                  ? 'Convert PNGs, folders & texture-pack ZIPs into Bloxd.io 3D voxel .GLB models'
+                  : featureMode === 'skin-converter'
+                    ? 'Convert any character screenshot or .GLB 3D model into a 64×64 Minecraft/Bloxd.io skin for Mine-imator'
+                    : 'Exclusive Bloxd.io 1×1 Auto Texture Pack Generator for Owner, Admin, YouTuber & Texture Generator ranks'}
           </p>
         </div>
 
-        <div className="text-xs font-medium text-slate-300 flex items-center gap-2 shrink-0">
-          {hasPackBuilderAccess ? (
-            <>
-              <Gem className="w-4 h-4 text-emerald-400" />
-              <span className="text-emerald-300">Rank Access Unlocked</span>
-            </>
-          ) : (
-            <>
-              <Lock className="w-4 h-4 text-amber-400" />
-              <span className="text-amber-300">Locked · 1,000+ Bloxd Gems Required</span>
-            </>
+        <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="inline-flex flex-wrap rounded-lg bg-slate-950 p-1 border border-slate-800 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setFeatureMode('texture-gen')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                featureMode === 'texture-gen'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Auto Texture Gen</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeatureMode('animator')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                featureMode === 'animator'
+                  ? 'bg-emerald-500 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" />
+              <span>3D Animation Studio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeatureMode('ai-animator')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                featureMode === 'ai-animator'
+                  ? 'bg-[#00e5ff] text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>AI Video Animator</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeatureMode('2d-to-3d')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                featureMode === '2d-to-3d'
+                  ? 'bg-[#00e5ff] text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <Box className="w-3.5 h-3.5" />
+              <span>2D to 3D (.GLB)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setFeatureMode('skin-converter')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                featureMode === 'skin-converter'
+                  ? 'bg-[#00e5ff] text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <UserRound className="w-3.5 h-3.5" />
+              <span>Skin Converter</span>
+            </button>
+          </div>
+
+          {onOpenStandalone && (
+            <button
+              type="button"
+              onClick={() => onOpenStandalone(featureMode)}
+              className="px-3 py-1.5 rounded-lg bg-[#0d1821] hover:bg-[#112230] border border-[#00e5ff]/45 text-[#00e5ff] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+              <span>Standalone Mode</span>
+            </button>
+          )}
+
+          {featureMode === 'texture-gen' && (
+            <div className="text-xs font-medium text-slate-300 flex items-center gap-2 shrink-0">
+              {hasPackBuilderAccess ? (
+                <>
+                  <Gem className="w-4 h-4 text-emerald-400" />
+                  <span className="text-emerald-300">Rank Access Unlocked</span>
+                </>
+              ) : (
+                <>
+                  <Lock className="w-4 h-4 text-amber-400" />
+                  <span className="text-amber-300">Locked · 1,000+ Bloxd Gems Required</span>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
 
-      {hasPackBuilderAccess ? (
+      {featureMode === 'animator' ? (
+        <VoxelAnimationStudio />
+      ) : featureMode === 'ai-animator' ? (
+        <AiVideoAnimatorStudio />
+      ) : featureMode === '2d-to-3d' ? (
+        <ImageTo3DConverter onOpenAnimator={() => setFeatureMode('animator')} />
+      ) : featureMode === 'skin-converter' ? (
+        <SkinConverterStudio />
+      ) : hasPackBuilderAccess ? (
         <BloxdPackGeneratorPanel
           getEditorCanvasDataUrl={getEditorCanvasDataUrl}
           onOpenInEditor={onOpenInTextureMaker}

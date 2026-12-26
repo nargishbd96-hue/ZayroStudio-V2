@@ -10,9 +10,11 @@ import {
   Compass,
   Eye,
   EyeOff,
+  Flag,
   Flame,
   Hammer,
   Heart,
+  Image as ImageIcon,
   Maximize2,
   Minimize2,
   Mountain,
@@ -20,6 +22,7 @@ import {
   RotateCcw,
   Sparkles,
   Sun,
+  Timer,
   Upload,
   Volume2,
   VolumeX,
@@ -43,6 +46,7 @@ import {
   createVoxelAtlas,
   getItemDisplayMeta,
   getTextureUrl,
+  matchCraftingGrid,
 } from '../lib/bloxdSurvivalWorld';
 
 type ShaderPreset = 'ultra' | 'balanced' | 'classic';
@@ -149,6 +153,8 @@ function getCreativeBlocksList(): ItemOrBlockId[] {
     BlockId.ICE,
     BlockId.WATER,
     BlockId.LAVA,
+    BlockId.GOLD_CHECKPOINT,
+    BlockId.EMERALD_FINISH,
     BlockId.POPPY,
     BlockId.ALLIUM,
     'moonstone_pickaxe',
@@ -364,12 +370,41 @@ export const BloxdSurvivalSection: React.FC = () => {
   const [timeLabel, setTimeLabel] = useState('Daylight');
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
+  // Parkour Mode & Live Speedrun Timer
+  const [parkourMode, setParkourMode] = useState(false);
+  const [parkourFinished, setParkourFinished] = useState(false);
+  const [parkourBestMs, setParkourBestMs] = useState<number | null>(() => {
+    try {
+      const v = Number(localStorage.getItem('zayro_bloxd_parkour_best') || '0');
+      return Number.isFinite(v) && v > 0 ? v : null;
+    } catch {
+      return null;
+    }
+  });
+  const parkourTimerSpanRef = useRef<HTMLSpanElement | null>(null);
+  const parkourModeRef = useRef(parkourMode);
+  parkourModeRef.current = parkourMode;
+  const parkourStateRef = useRef({
+    active: false,
+    startedAt: 0,
+    finished: false,
+    checkpointX: 48.5,
+    checkpointY: 24,
+    checkpointZ: 48.5,
+    lastCheckpointKey: '',
+  });
+
+  // 3x3 Crafting Grid state
+  const [craftGrid, setCraftGrid] = useState<Array<ItemOrBlockId | null>>(() => Array(9).fill(null));
+  const [activeCraftBrush, setActiveCraftBrush] = useState<ItemOrBlockId | null>(BlockId.PLANKS_MAPLE);
+
   // Inventory & Hotbar State
   const [hotbar, setHotbar] = useState<Array<InventorySlot | null>>(() => getDefaultStarterHotbar());
   const [backpack, setBackpack] = useState<InventorySlot[]>([
     { item: BlockId.LOG_MAPLE, count: 8 },
     { item: BlockId.SANDSTONE, count: 12 },
     { item: 'coal', count: 6 },
+    { item: 'stick', count: 4 },
     { item: 'iron_ingot', count: 4 },
     { item: 'diamond', count: 2 },
     { item: 'moonstone', count: 2 },
@@ -392,6 +427,7 @@ export const BloxdSurvivalSection: React.FC = () => {
   const atlasRef = useRef<VoxelAtlasHandle | null>(null);
   const worldRef = useRef<VoxelWorld | null>(null);
   const respawnPlayerRef = useRef<(() => void) | null>(null);
+  const launchParkourCourseRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     gameModeRef.current = gameMode;
@@ -561,16 +597,67 @@ export const BloxdSurvivalSection: React.FC = () => {
     }
   };
 
-  const handleZipPackUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const matchedGridRecipe = useMemo(() => matchCraftingGrid(craftGrid), [craftGrid]);
+
+  const craftFromGrid = useCallback(() => {
+    if (!matchedGridRecipe) return;
+    if (gameModeRef.current !== 'creative') {
+      const need = new Map<ItemOrBlockId, number>();
+      matchedGridRecipe.ingredients.forEach((ing) => need.set(ing.item, ing.count));
+      const hasAll = matchedGridRecipe.ingredients.every(
+        (ing) => (totalCountOf.get(ing.item) ?? 0) >= ing.count
+      );
+      if (!hasAll) {
+        showBanner('Not enough resources in inventory for this grid recipe!');
+        return;
+      }
+      const rem = new Map<ItemOrBlockId, number>(need);
+      setHotbar((prev) =>
+        prev.map((slot) => {
+          if (!slot) return null;
+          const n = rem.get(slot.item) ?? 0;
+          if (n <= 0) return slot;
+          const t = Math.min(n, slot.count);
+          rem.set(slot.item, n - t);
+          return slot.count - t > 0 ? { ...slot, count: slot.count - t } : null;
+        })
+      );
+      setBackpack((prev) =>
+        prev
+          .map((slot) => {
+            const n = rem.get(slot.item) ?? 0;
+            if (n <= 0) return slot;
+            const t = Math.min(n, slot.count);
+            rem.set(slot.item, n - t);
+            return { ...slot, count: slot.count - t };
+          })
+          .filter((s) => s.count > 0)
+      );
+    }
+    addItemToInventory(matchedGridRecipe.output, matchedGridRecipe.count);
+    sfxRef.current?.playPlace();
+    showBanner(`Crafted ${matchedGridRecipe.count}x ${getItemDisplayMeta(matchedGridRecipe.output).name} from 3x3 grid!`);
+    setCraftGrid(Array(9).fill(null));
+  }, [matchedGridRecipe, totalCountOf, addItemToInventory, showBanner]);
+
+  const handlePackFilesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0 || !atlasRef.current) return;
+    const fileArr = Array.from(files);
     e.target.value = '';
-    if (!file || !atlasRef.current) return;
     try {
-      const replaced = await atlasRef.current.applyCustomZip(file);
-      setPackStatus(`${file.name} (${replaced} textures)`);
-      showBanner(`Loaded ${replaced} custom textures from ${file.name}!`);
+      const zipFile = fileArr.find((f) => /\.zip$/i.test(f.name));
+      if (zipFile) {
+        const replaced = await atlasRef.current.applyCustomZip(zipFile);
+        setPackStatus(`${zipFile.name} (${replaced} textures)`);
+        showBanner(`Loaded ${replaced} custom textures from ${zipFile.name}!`);
+      } else {
+        const replaced = await atlasRef.current.applyCustomPngFiles(fileArr);
+        setPackStatus(`${fileArr.length} .png (${replaced} mapped)`);
+        showBanner(`Applied ${replaced} custom .PNG pixel textures!`);
+      }
     } catch {
-      showBanner('Could not parse .zip texture pack');
+      showBanner('Could not parse custom texture pack (.zip or .png)');
     }
   };
 
@@ -729,6 +816,14 @@ export const BloxdSurvivalSection: React.FC = () => {
     sunLight.shadow.normalBias = 0.025;
     scene.add(sunLight);
     scene.add(sunLight.target);
+
+    // Dynamic Torch PointLight Pool (illuminates dark caves & night!)
+    const torchLights = Array.from({ length: 4 }, () => {
+      const pl = new THREE.PointLight('#ffb74d', 0, 10.5, 1.6);
+      scene.add(pl);
+      return pl;
+    });
+    let torchScanTimer = 0;
 
     // 5. Voxel World + Saved Diffs
     const world = new VoxelWorld(seed);
@@ -898,6 +993,18 @@ export const BloxdSurvivalSection: React.FC = () => {
     };
 
     respawnPlayerRef.current = () => {
+      if (parkourStateRef.current.active) {
+        player.x = parkourStateRef.current.checkpointX;
+        player.y = parkourStateRef.current.checkpointY;
+        player.z = parkourStateRef.current.checkpointZ;
+        player.smoothY = player.y;
+        player.vx = 0;
+        player.vy = 0;
+        player.vz = 0;
+        player.fallPeakY = player.y;
+        showBanner('Returned to Gold Parkour Checkpoint!');
+        return;
+      }
       player.x = spawnX;
       player.z = spawnZ;
       player.y = world.getSurfaceY(48, 48) + 1.5;
@@ -911,6 +1018,31 @@ export const BloxdSurvivalSection: React.FC = () => {
       setHp(20);
       setHunger(20);
       showBanner('Respawned at Maple Outpost Plaza!');
+    };
+
+    launchParkourCourseRef.current = () => {
+      const course = world.buildParkourCourse();
+      course.dirtyChunks.forEach(([cx, cz]) => rebuildChunk(cx, cz));
+      parkourStateRef.current = {
+        active: true,
+        startedAt: performance.now(),
+        finished: false,
+        checkpointX: course.startX,
+        checkpointY: course.startY,
+        checkpointZ: course.startZ,
+        lastCheckpointKey: `${Math.floor(course.startX)},${Math.floor(course.startZ)}`,
+      };
+      player.x = course.startX;
+      player.y = course.startY;
+      player.z = course.startZ;
+      player.smoothY = course.startY;
+      player.vx = 0;
+      player.vy = 0;
+      player.vz = 0;
+      player.fallPeakY = course.startY;
+      setParkourMode(true);
+      setParkourFinished(false);
+      showBanner('Parkour Course Ready! Reach Emerald Finish — Gold Blocks save Checkpoint!');
     };
 
     const activeExplosions: ActiveExplosion[] = [];
@@ -1371,6 +1503,11 @@ export const BloxdSurvivalSection: React.FC = () => {
 
     const tick = (now = performance.now()) => {
       if (disposed) return;
+      if (typeof document !== 'undefined' && document.hidden) {
+        lastTime = now;
+        frameId = window.setTimeout(() => tick(performance.now()), 250);
+        return;
+      }
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
@@ -1475,6 +1612,82 @@ export const BloxdSurvivalSection: React.FC = () => {
       hemiLight.color.copy(_cHemiSky);
       hemiLight.groundColor.copy(_cHemiGround);
       hemiLight.intensity = 0.85 + daylight * 0.4 + lightningIntensity * 0.75;
+
+      // Dynamic Torch PointLight scanner (every 0.35s)
+      torchScanTimer += dt;
+      if (torchScanTimer >= 0.35) {
+        torchScanTimer = 0;
+        const foundTorches: Array<{ x: number; y: number; z: number; d: number }> = [];
+        const px0 = Math.floor(player.x);
+        const py0 = Math.floor(player.y);
+        const pz0 = Math.floor(player.z);
+        for (let ty = Math.max(1, py0 - 4); ty <= Math.min(54, py0 + 5); ty++) {
+          for (let tz = Math.max(1, pz0 - 9); tz <= Math.min(WORLD_SIZE_Z - 2, pz0 + 9); tz++) {
+            for (let tx = Math.max(1, px0 - 9); tx <= Math.min(WORLD_SIZE_X - 2, px0 + 9); tx++) {
+              const bid = world.get(tx, ty, tz);
+              if (bid === BlockId.TORCH || bid === BlockId.LAVA) {
+                foundTorches.push({
+                  x: tx + 0.5,
+                  y: ty + 0.72,
+                  z: tz + 0.5,
+                  d: Math.hypot(tx - player.x, ty - player.y, tz - player.z),
+                });
+              }
+            }
+          }
+        }
+        foundTorches.sort((a, b) => a.d - b.d);
+        const torchStrength = 0.8 + (1 - daylight) * 1.6;
+        for (let li = 0; li < torchLights.length; li++) {
+          const t = foundTorches[li];
+          if (t) {
+            torchLights[li].position.set(t.x, t.y, t.z);
+            torchLights[li].intensity = torchStrength;
+          } else {
+            torchLights[li].intensity = 0;
+          }
+        }
+      }
+
+      // Parkour Mode Checkpoint + Finish + Speedrun Timer checks
+      if (parkourStateRef.current.active) {
+        const underId = world.get(Math.floor(player.x), Math.floor(player.y - 0.25), Math.floor(player.z));
+        if (underId === BlockId.GOLD_CHECKPOINT && player.onGround) {
+          const cKey = `${Math.floor(player.x)},${Math.floor(player.z)}`;
+          if (cKey !== parkourStateRef.current.lastCheckpointKey) {
+            parkourStateRef.current.lastCheckpointKey = cKey;
+            parkourStateRef.current.checkpointX = Math.floor(player.x) + 0.5;
+            parkourStateRef.current.checkpointY = Math.floor(player.y) + 0.2;
+            parkourStateRef.current.checkpointZ = Math.floor(player.z) + 0.5;
+            sfx.playPlace();
+            showBanner('Gold Checkpoint Saved!');
+          }
+        } else if (underId === BlockId.EMERALD_FINISH && player.onGround && !parkourStateRef.current.finished) {
+          parkourStateRef.current.finished = true;
+          const finishMs = Math.max(100, Math.round(now - parkourStateRef.current.startedAt));
+          setParkourFinished(true);
+          sfx.playEat();
+          try {
+            const prevBest = Number(localStorage.getItem('zayro_bloxd_parkour_best') || '0');
+            if (!prevBest || finishMs < prevBest) {
+              localStorage.setItem('zayro_bloxd_parkour_best', String(finishMs));
+              setParkourBestMs(finishMs);
+            }
+          } catch {
+            // ignore
+          }
+          showBanner(`PARKOUR COMPLETE in ${(finishMs / 1000).toFixed(2)}s!`);
+        }
+
+        if (player.y < 14 && !parkourStateRef.current.finished) {
+          respawnPlayerRef.current?.();
+        }
+
+        if (parkourTimerSpanRef.current && !parkourStateRef.current.finished) {
+          const elMs = Math.max(0, now - parkourStateRef.current.startedAt);
+          parkourTimerSpanRef.current.textContent = `${(elMs / 1000).toFixed(2)}s`;
+        }
+      }
 
       // Throttled shadow pass update (every ~0.25s or 2-block travel or block change)
       shadowTimer += dt;
@@ -1982,6 +2195,20 @@ export const BloxdSurvivalSection: React.FC = () => {
         <div className="flex items-center gap-1.5 flex-wrap">
           <button
             type="button"
+            onClick={() => launchParkourCourseRef.current?.()}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+              parkourMode
+                ? 'bg-amber-400 text-slate-950 border-amber-300'
+                : 'bg-slate-900 border-amber-500/40 text-amber-300 hover:border-amber-400'
+            }`}
+            title="Launch Sky Parkour Course with Checkpoints & Speedrun Timer"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>{parkourMode ? 'Restart Parkour' : 'Parkour Mode'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setThirdPerson((v) => !v)}
             className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
               thirdPerson
@@ -2071,8 +2298,20 @@ export const BloxdSurvivalSection: React.FC = () => {
           </div>
         </div>
 
-        {/* Top-Right Compact Zen Toggle */}
+        {/* Top-Right Compact Parkour Timer + Zen Toggle */}
         <div className="absolute top-3 right-3 flex items-center gap-1.5">
+          {parkourMode && (
+            <div className="px-2.5 py-1.5 rounded-lg bg-[#091117]/92 border border-amber-400/70 text-[11px] font-mono tabular-nums text-amber-300 flex items-center gap-1.5">
+              <Timer className="w-3.5 h-3.5" />
+              <span ref={parkourTimerSpanRef}>0.00s</span>
+              {parkourBestMs !== null && (
+                <span className="text-emerald-300 ml-1">
+                  · Best {(parkourBestMs / 1000).toFixed(2)}s
+                </span>
+              )}
+              {parkourFinished && <span className="text-emerald-400 font-bold">DONE!</span>}
+            </div>
+          )}
           <button
             type="button"
             onClick={() => setHudCompact((c) => !c)}
@@ -2199,11 +2438,107 @@ export const BloxdSurvivalSection: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-300">
-                    Crafting Recipes ({SURVIVAL_RECIPES.length})
+                <div className="space-y-3">
+                  {/* 3x3 Interactive Crafting Grid */}
+                  <div className="rounded-xl bg-slate-950/90 border border-slate-800 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold uppercase tracking-wider text-amber-300">
+                        3×3 Crafting Grid
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setCraftGrid(Array(9).fill(null))}
+                        className="text-[11px] text-slate-400 hover:text-white underline"
+                      >
+                        Clear Grid
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[BlockId.LOG_MAPLE, BlockId.PLANKS_MAPLE, BlockId.STONE, 'stick' as const, 'coal' as const, 'iron_ingot' as const, 'diamond' as const, 'moonstone' as const].map((brushItem) => {
+                        const bm = getItemDisplayMeta(brushItem);
+                        return (
+                          <button
+                            key={String(brushItem)}
+                            type="button"
+                            onClick={() => setActiveCraftBrush(brushItem)}
+                            className={`p-1 rounded border flex items-center gap-1 text-[10px] ${
+                              activeCraftBrush === brushItem
+                                ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                                : 'bg-slate-900 border-slate-800 text-slate-400'
+                            }`}
+                            title={`Paint ${bm.name} into 3x3 grid`}
+                          >
+                            <img src={getTextureUrl(bm.iconTex)} alt={bm.name} className="w-4 h-4" style={{ imageRendering: 'pixelated' }} />
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="grid grid-cols-3 gap-1">
+                        {craftGrid.map((cell, ci) => {
+                          const cm = cell ? getItemDisplayMeta(cell) : null;
+                          return (
+                            <button
+                              key={ci}
+                              type="button"
+                              onClick={() =>
+                                setCraftGrid((prev) =>
+                                  prev.map((v, idx) => (idx === ci ? (v ? null : activeCraftBrush) : v))
+                                )
+                              }
+                              className="w-10 h-10 rounded-lg bg-slate-900 border border-slate-700 hover:border-amber-400 flex items-center justify-center"
+                              title={cm ? `${cm.name} (click to remove)` : 'Click to place selected ingredient'}
+                            >
+                              {cm && (
+                                <img
+                                  src={getTextureUrl(cm.iconTex)}
+                                  alt={cm.name}
+                                  className="w-6 h-6"
+                                  style={{ imageRendering: 'pixelated' }}
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="text-slate-500 font-bold">→</div>
+
+                      <button
+                        type="button"
+                        disabled={!matchedGridRecipe}
+                        onClick={craftFromGrid}
+                        className={`flex-1 min-h-[76px] rounded-xl border p-2 flex flex-col items-center justify-center gap-1 ${
+                          matchedGridRecipe
+                            ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200 hover:bg-emerald-500/30'
+                            : 'bg-slate-900/50 border-slate-800 text-slate-500'
+                        }`}
+                      >
+                        {matchedGridRecipe ? (
+                          <>
+                            <img
+                              src={getTextureUrl(getItemDisplayMeta(matchedGridRecipe.output).iconTex)}
+                              alt=""
+                              className="w-7 h-7"
+                              style={{ imageRendering: 'pixelated' }}
+                            />
+                            <span className="text-[11px] font-bold">
+                              Craft {matchedGridRecipe.count}x {getItemDisplayMeta(matchedGridRecipe.output).name}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-[10px]">Place ingredients in 3×3 grid</span>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                  <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1">
+
+                  <div className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+                    Quick Recipes ({SURVIVAL_RECIPES.length})
+                  </div>
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-1">
                     {SURVIVAL_RECIPES.map((rec) => {
                       const outMeta = getItemDisplayMeta(rec.output);
                       const canCraft =
@@ -2447,8 +2782,9 @@ export const BloxdSurvivalSection: React.FC = () => {
                     <input
                       ref={zipInputRef}
                       type="file"
-                      accept=".zip"
-                      onChange={handleZipPackUpload}
+                      accept=".zip,.png"
+                      multiple
+                      onChange={handlePackFilesUpload}
                       className="hidden"
                     />
                     <button
@@ -2456,8 +2792,8 @@ export const BloxdSurvivalSection: React.FC = () => {
                       onClick={() => zipInputRef.current?.click()}
                       className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 hover:border-emerald-400 text-slate-200 font-semibold"
                     >
-                      <Upload className="w-3.5 h-3.5 text-emerald-400" />
-                      Load Custom .zip
+                      <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
+                      Upload Custom .PNGs or .ZIP Pack
                     </button>
                     <button
                       type="button"

@@ -930,6 +930,925 @@ var CodmRoomManager = class {
   }
 };
 
+// src/lib/animatorScriptParser.ts
+var MAX_ANIMATION_DURATION_SEC = 3600;
+function parseTimecodeToSec(raw) {
+  const clean = raw.trim().replace(",", ".");
+  const parts = clean.split(":").map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return 0;
+  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  if (parts.length === 2) return parts[0] * 60 + parts[1];
+  return parts[0] || 0;
+}
+function parseDurationToken(clause, fallback) {
+  const m = clause.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|secs|second|seconds)\b/i);
+  if (m) return Math.max(0.2, Math.min(3600, parseFloat(m[1])));
+  return fallback;
+}
+function parseNumberToken(clause, fallback) {
+  const m = clause.match(/(\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : fallback;
+}
+function parseEasingToken(clause) {
+  const lower = clause.toLowerCase();
+  if (lower.includes("linear")) return "linear";
+  if (lower.includes("ease-in-out") || lower.includes("smooth")) return "ease-in-out";
+  if (lower.includes("ease-in")) return "ease-in";
+  if (lower.includes("ease-out")) return "ease-out";
+  return "ease-in-out";
+}
+function parseVfxLine(line, cursorSec, idx) {
+  const clauses = line.split(/(?:\s*,\s*|\s*;\s*)/).map((s) => s.trim()).filter(Boolean);
+  const out = [];
+  let t = cursorSec;
+  for (let i = 0; i < clauses.length; i++) {
+    const c = clauses[i];
+    const lower = c.toLowerCase();
+    let kind = "hit-sparks";
+    let color = "#fbbf24";
+    if (lower.includes("portal")) {
+      kind = "portal-vortex";
+      color = "#a855f7";
+    } else if (lower.includes("blue") || lower.includes("energy") || lower.includes("glow")) {
+      kind = "blue-energy";
+      color = "#00e5ff";
+    } else if (lower.includes("muzzle") || lower.includes("flash")) {
+      kind = "muzzle-flash";
+      color = "#fde047";
+    } else if (lower.includes("smoke") || lower.includes("explo")) {
+      kind = "smoke-explosion";
+      color = "#f97316";
+    } else if (lower.includes("trail") || lower.includes("slash")) {
+      kind = "sword-trail";
+      color = "#38bdf8";
+    } else if (lower.includes("spark") || lower.includes("hit")) {
+      kind = "hit-sparks";
+      color = "#fb923c";
+    }
+    const timeNums = Array.from(c.matchAll(/(\d+(?:\.\d+)?)\s*s\b/gi)).map((m) => parseFloat(m[1]));
+    const startSec = timeNums.length >= 2 ? timeNums[0] : t;
+    const durationSec = timeNums.length >= 2 ? Math.max(0.2, timeNums[1]) : timeNums.length === 1 ? Math.max(0.2, timeNums[0]) : 1.2;
+    out.push({
+      id: `vfx-${idx}-${i}`,
+      kind,
+      label: kind.replace("-", " "),
+      startSec,
+      endSec: startSec + durationSec,
+      durationSec,
+      position: [0, kind === "portal-vortex" ? 1.5 : 1.1, kind === "portal-vortex" ? -5.5 : 0],
+      color,
+      intensity: lower.includes("massive") ? 1.45 : 1
+    });
+    t = startSec + durationSec;
+  }
+  return out;
+}
+function parseSingleActionClause(clauseRaw, actorName, startSec, idx) {
+  const clause = clauseRaw.trim();
+  const lower = clause.toLowerCase();
+  if (!lower) return {};
+  if (lower.startsWith("camera ") || lower.startsWith("cam ") || actorName.toLowerCase() === "camera" || actorName.toLowerCase() === "cam") {
+    let preset = "pan";
+    let shake = 0;
+    let dof = 0;
+    if (lower.includes("zoom") || lower.includes("dolly") || lower.includes("close")) preset = "cinematic-zoom";
+    else if (lower.includes("follow") || lower.includes("track")) preset = "follow-character";
+    else if (lower.includes("shoulder") || lower.includes("over")) preset = "over-shoulder";
+    else if (lower.includes("low") || lower.includes("hero")) preset = "low-hero";
+    else if (lower.includes("orbit") || lower.includes("dramatic")) preset = "orbit-turntable";
+    else if (lower.includes("top") || lower.includes("aerial") || lower.includes("wide")) preset = "top-down";
+    else if (lower.includes("dof") || lower.includes("depth")) {
+      preset = "depth-of-field";
+      dof = 0.75;
+    } else if (lower.includes("pan")) preset = "pan";
+    if (lower.includes("shake")) {
+      shake = Math.min(1, Math.max(0.25, parseNumberToken(lower, 0.55)));
+    }
+    const dur = parseDurationToken(lower, 2.5);
+    return {
+      cameraCue: {
+        id: `cam-${idx}`,
+        startSec,
+        endSec: startSec + dur,
+        durationSec: dur,
+        preset,
+        shakeIntensity: shake,
+        dofAmount: dof,
+        panX: lower.includes("left") ? -2 : 2,
+        panY: 0,
+        zoomDistance: 5
+      }
+    };
+  }
+  let kind = "idle";
+  let durationSec = 1.2;
+  let moveDirZ = 0;
+  let moveDirX = 0;
+  let distance = 0;
+  let turnDeg = 0;
+  let timeScale = 1;
+  let target;
+  const easing = parseEasingToken(clause);
+  if (/\bslow\s*motion\b|\bslo\s*-?\s*mo\b/.test(lower)) {
+    kind = "slow-motion";
+    const multMatch = lower.match(/(\d+(?:\.\d+)?)\s*x\b/);
+    timeScale = multMatch ? Math.max(0.1, Math.min(1, parseFloat(multMatch[1]))) : 0.3;
+    durationSec = parseDurationToken(lower, 2.5);
+  } else if (/\bhold\s*pose\b|\bfreeze\b|\bstand\s*tall\b|\battention\b/.test(lower)) {
+    kind = "hold-pose";
+    durationSec = parseDurationToken(lower, parseNumberToken(lower, 2));
+  } else if (/\bdash\b/.test(lower)) {
+    kind = "dash";
+    distance = parseNumberToken(lower, 4) * 0.95;
+    durationSec = parseDurationToken(lower, 0.55);
+    if (/\bleft\b/.test(lower)) moveDirX = -1;
+    else if (/\bright\b/.test(lower)) moveDirX = 1;
+    else if (/\bback\b/.test(lower)) moveDirZ = -1;
+    else moveDirZ = 1;
+  } else if (/\bdodge\s*left\b|\bevad\w*\s*left\b/.test(lower)) {
+    kind = "dodge-left";
+    moveDirX = -1;
+    distance = parseNumberToken(lower, 2.2);
+    durationSec = parseDurationToken(lower, 0.55);
+  } else if (/\bdodge\s*right\b|\bevad\w*\s*right\b/.test(lower)) {
+    kind = "dodge-right";
+    moveDirX = 1;
+    distance = parseNumberToken(lower, 2.2);
+    durationSec = parseDurationToken(lower, 0.55);
+  } else if (/\bcombo\s*(slash|attack)?\s*3\b|\btriple\s*slash\b/.test(lower)) {
+    kind = "combo-slash-3";
+    durationSec = parseDurationToken(lower, 1.65);
+    moveDirZ = 1;
+    distance = 0.85;
+  } else if (/\bshoot\b|\bfire\b|\bblaster\b|\bprojectile\b|\bplasma\b/.test(lower)) {
+    kind = "shoot";
+    durationSec = parseDurationToken(lower, 0.85);
+  } else if (/\baim\b|\bpoint\b/.test(lower)) {
+    kind = "aim-weapon";
+    durationSec = parseDurationToken(lower, 1.4);
+  } else if (/\bknockback\b|\blaunch\w*\s*back\b/.test(lower)) {
+    kind = "knockback";
+    moveDirZ = -1;
+    distance = parseNumberToken(lower, 2.6);
+    durationSec = parseDurationToken(lower, 0.95);
+  } else if (/\btake\s*hit\b|\bhit\b|\bflinch\b|\bdamage\b/.test(lower)) {
+    kind = "take-hit";
+    moveDirZ = -1;
+    distance = 0.45;
+    durationSec = parseDurationToken(lower, 0.65);
+  } else if (/\bfall\s*down\b|\bcollapse\b|\bknocked\s*out\b|\bko\b/.test(lower)) {
+    kind = "fall-down";
+    durationSec = parseDurationToken(lower, 1.6);
+  } else if (/\bkneel\b|\bslam\b|\bpress\s*button\b/.test(lower)) {
+    kind = "kneel";
+    durationSec = parseDurationToken(lower, 1.4);
+  } else if (/\bcast\s*portal\b|\bopen\s*portal\b|\bsummon\b/.test(lower)) {
+    kind = "cast-portal";
+    durationSec = parseDurationToken(lower, 2.4);
+  } else if (/\bturn\s*around\b|\b180\b/.test(lower)) {
+    kind = "turn-around";
+    turnDeg = 180;
+    durationSec = parseDurationToken(lower, 0.75);
+  } else if (/\b(sprint|run|charge)\b/.test(lower)) {
+    kind = "run";
+    const steps = parseNumberToken(lower, 4);
+    distance = steps * 0.72;
+    durationSec = parseDurationToken(lower, Math.max(0.65, steps * 0.28));
+    if (/\b(back|backward|retreat)\b/.test(lower)) moveDirZ = -1;
+    else if (/\bleft\b/.test(lower)) moveDirX = -1;
+    else if (/\bright\b/.test(lower)) moveDirX = 1;
+    else moveDirZ = 1;
+  } else if (/\b(walk|step|move|advance|march)\b/.test(lower)) {
+    kind = "walk";
+    const steps = parseNumberToken(lower, 3);
+    distance = steps * 0.65;
+    durationSec = parseDurationToken(lower, Math.max(0.75, steps * 0.45));
+    if (/\b(back|backward|retreat)\b/.test(lower)) moveDirZ = -1;
+    else if (/\bleft\b/.test(lower)) moveDirX = -1;
+    else if (/\bright\b/.test(lower)) moveDirX = 1;
+    else moveDirZ = 1;
+  } else if (/\bdouble\s*jump\b|\bflip\b/.test(lower)) {
+    kind = "double-jump";
+    durationSec = parseDurationToken(lower, 1.3);
+    if (/\bforward\b/.test(lower)) {
+      moveDirZ = 1;
+      distance = 1.4;
+    }
+  } else if (/\b(jump|leap|hop|drop)\b/.test(lower)) {
+    kind = "jump";
+    durationSec = parseDurationToken(lower, 0.9);
+    if (/\bforward\b/.test(lower)) {
+      moveDirZ = 1;
+      distance = 1;
+    }
+  } else if (/\bspin\s*(attack|slash|sword)?\b/.test(lower)) {
+    kind = "spin-attack";
+    durationSec = parseDurationToken(lower, 1.05);
+    turnDeg = 360;
+  } else if (/\b(swing|slash|sword|attack|strike)\b/.test(lower)) {
+    kind = "swing";
+    durationSec = parseDurationToken(lower, 0.85);
+  } else if (/\b(block|guard|parry|shield)\b/.test(lower)) {
+    kind = "block";
+    durationSec = parseDurationToken(lower, 1.25);
+  } else if (/\b(look\s+at\s+camera|face\s+camera|look\s+around)\b/.test(lower)) {
+    kind = "look-camera";
+    durationSec = parseDurationToken(lower, 1.6);
+    target = "camera";
+  } else if (/\bturn\b|\brotate\b/.test(lower)) {
+    kind = "turn";
+    const deg = parseNumberToken(lower, 90);
+    turnDeg = /\bright\b/.test(lower) ? -deg : deg;
+    durationSec = parseDurationToken(lower, Math.max(0.4, Math.abs(deg) / 180));
+  } else if (/\b(crouch|sneak|duck)\b/.test(lower)) {
+    kind = "crouch";
+    durationSec = parseDurationToken(lower, 1.4);
+  } else if (/\b(sit|rest)\b/.test(lower)) {
+    kind = "sit";
+    durationSec = parseDurationToken(lower, 1.8);
+  } else if (/\b(wave|greet|salute)\b/.test(lower)) {
+    kind = "wave";
+    durationSec = parseDurationToken(lower, 1.4);
+  } else if (/\b(cheer|victory|roar|celebrate|emote)\b/.test(lower)) {
+    kind = "cheer";
+    durationSec = parseDurationToken(lower, 1.8);
+  } else {
+    kind = "idle";
+    durationSec = parseDurationToken(lower, 1.2);
+  }
+  return {
+    clip: {
+      id: `act-${idx}-${kind}`,
+      actorName,
+      kind,
+      label: clause,
+      startSec,
+      endSec: startSec + durationSec,
+      durationSec,
+      easing,
+      blendSec: 0.22,
+      moveDirZ,
+      moveDirX,
+      distance,
+      turnDeg,
+      timeScale,
+      target
+    }
+  };
+}
+function parseDialogueScript(raw) {
+  const text = raw.trim();
+  if (!text) return [];
+  if (text.startsWith("[") || text.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(text);
+      const arr = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.dialogues) ? parsed.dialogues : [];
+      if (arr.length > 0) {
+        return arr.map((item, idx) => {
+          const rec = item;
+          const start = Number(rec.startSec ?? rec.start ?? 0) || 0;
+          const dur = Number(rec.durationSec ?? rec.duration ?? 2.5) || 2.5;
+          const end = Number(rec.endSec ?? rec.end ?? start + dur) || start + dur;
+          return {
+            id: `dlg-${idx}`,
+            speaker: String(rec.speaker ?? rec.actor ?? "Narrator"),
+            text: String(rec.text ?? rec.line ?? ""),
+            startSec: Math.max(0, start),
+            endSec: Math.min(MAX_ANIMATION_DURATION_SEC, Math.max(start + 0.4, end))
+          };
+        });
+      }
+    } catch {
+    }
+  }
+  const cues = [];
+  const srtRegex = /(?:\d+\s*\r?\n)?(\d{1,2}:\d{2}:\d{2}[.,]\d{1,3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[.,]\d{1,3})\s*\r?\n([\s\S]*?)(?=\r?\n\s*\r?\n|$)/g;
+  let srtMatch;
+  let srtIdx = 0;
+  while ((srtMatch = srtRegex.exec(text)) !== null) {
+    const startSec = parseTimecodeToSec(srtMatch[1]);
+    const endSec = Math.max(startSec + 0.5, parseTimecodeToSec(srtMatch[2]));
+    const body = srtMatch[3].replace(/\r?\n/g, " ").trim();
+    if (!body) continue;
+    const colonIdx = body.indexOf(":");
+    const hasSpeaker = colonIdx > 0 && colonIdx < 24;
+    cues.push({
+      id: `srt-${srtIdx++}`,
+      speaker: hasSpeaker ? body.slice(0, colonIdx).trim() : "Dialogue",
+      text: hasSpeaker ? body.slice(colonIdx + 1).trim() : body,
+      startSec,
+      endSec: Math.min(MAX_ANIMATION_DURATION_SEC, endSec)
+    });
+  }
+  if (cues.length > 0) return cues;
+  let autoCursor = 0;
+  let currentBlockSpeaker = null;
+  const lines = text.split(/\r?\n/);
+  lines.forEach((rawLine, idx) => {
+    let line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith("//") || /^[-=]{4,}$/.test(line)) return;
+    const headerMatch = line.match(/^\[(?:DIALOGUE|VOICEOVER)\s*[-:]\s*([^\]]+)\]\s*:?\s*$/i);
+    if (headerMatch) {
+      currentBlockSpeaker = headerMatch[1].replace(/\([^)]*\)/g, "").trim();
+      if (/narrator/i.test(currentBlockSpeaker)) currentBlockSpeaker = "NARRATOR";
+      return;
+    }
+    if (/^\[/.test(line) && !/^\[\d/.test(line)) {
+      currentBlockSpeaker = null;
+      return;
+    }
+    let startSec = autoCursor;
+    const rangeMatch = line.match(/^(\d{1,2}:\d{2}(?::\d{2})?)\s*-\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*\|\s*(.+)$/);
+    let forcedDuration = null;
+    if (rangeMatch) {
+      startSec = parseTimecodeToSec(rangeMatch[1]);
+      forcedDuration = Math.max(0.8, parseTimecodeToSec(rangeMatch[2]) - startSec);
+      line = rangeMatch[3].trim();
+    } else {
+      const tsMatch = line.match(/^\[([^\]]+)\]\s*(.+)$/);
+      if (tsMatch) {
+        startSec = parseTimecodeToSec(tsMatch[1]);
+        line = tsMatch[2].trim();
+      }
+    }
+    let durationSec = forcedDuration ?? 3.4;
+    const durMatch = line.match(/\((\d+(?:\.\d+)?)\s*s?\)\s*$/i);
+    if (durMatch) {
+      durationSec = Math.max(0.4, Math.min(600, parseFloat(durMatch[1])));
+      line = line.slice(0, durMatch.index).trim();
+    }
+    let speaker = currentBlockSpeaker || "Narrator";
+    const colonIdx = line.indexOf(":");
+    if (colonIdx > 0 && colonIdx < 32 && !line.startsWith('"')) {
+      speaker = line.slice(0, colonIdx).replace(/^@/, "").trim();
+      line = line.slice(colonIdx + 1).trim();
+    }
+    line = line.replace(/^[-•]\s*/, "").replace(/^["']|["']$/g, "").trim();
+    if (!line) return;
+    cues.push({
+      id: `dlg-line-${idx}`,
+      speaker,
+      text: line,
+      startSec,
+      endSec: Math.min(MAX_ANIMATION_DURATION_SEC, startSec + durationSec)
+    });
+    autoCursor = startSec + durationSec + 0.35;
+  });
+  return cues;
+}
+function parseAnimationScript(actionScriptRaw, dialogueScriptRaw = "", defaultActorName = "BlackTracer") {
+  const actions = [];
+  const cameraCues = [];
+  const vfxCues = [];
+  const screenOverlays = [];
+  const lightingCues = [];
+  const warnings = [];
+  const actorCursors = /* @__PURE__ */ new Map();
+  let cameraCursor = 0;
+  const trimmed = actionScriptRaw.trim();
+  if (trimmed.length > 0 && !trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    const lines = trimmed.split(/\r?\n/);
+    let globalIdx = 0;
+    let inLocationTagSection = false;
+    let inEndTextSection = false;
+    for (const rawLine of lines) {
+      let line = rawLine.trim();
+      if (!line || line.startsWith("#") || line.startsWith("//") || /^[-=]{4,}$/.test(line)) continue;
+      if (/^\[ON-SCREEN LOCATION TAG\]/i.test(line)) {
+        inLocationTagSection = true;
+        inEndTextSection = false;
+        continue;
+      }
+      if (/^\[ON-SCREEN END TEXT\]/i.test(line)) {
+        inEndTextSection = true;
+        inLocationTagSection = false;
+        continue;
+      }
+      if (/^\[/.test(line) && !/^\[\d/.test(line)) {
+        inLocationTagSection = false;
+        inEndTextSection = false;
+      }
+      if (/^\[[^\]]+\]:?$/.test(line)) continue;
+      if (/^(MOVIE|DIRECTOR|HELPERS|HERO SKIN|LOCATION):/i.test(line)) continue;
+      const tagMatch = line.match(/^(?:[-•]\s*)?(\d{1,2}:\d{2}(?::\d{2})?)\s*\|\s*"?([^"]+)"?$/);
+      if (tagMatch && (inLocationTagSection || inEndTextSection || !tagMatch[2].includes(":"))) {
+        const startSec = parseTimecodeToSec(tagMatch[1]);
+        const isEnd = inEndTextSection || /PART 3/i.test(tagMatch[2]);
+        screenOverlays.push({
+          id: `ov-${globalIdx++}`,
+          kind: isEnd ? "end-card" : "location-tag",
+          text: tagMatch[2].trim(),
+          startSec,
+          endSec: startSec + (isEnd ? 5.5 : 7.5)
+        });
+        continue;
+      }
+      const pipeRangeMatch = line.match(
+        /^(\d{1,2}:\d{2}(?::\d{2})?)\s*-\s*(\d{1,2}:\d{2}(?::\d{2})?)\s*\|\s*(.+)$/
+      );
+      if (pipeRangeMatch) {
+        const segStart = parseTimecodeToSec(pipeRangeMatch[1]);
+        const segEnd = Math.max(segStart + 1, parseTimecodeToSec(pipeRangeMatch[2]));
+        const segDur = segEnd - segStart;
+        const segments = pipeRangeMatch[3].split("|").map((s) => s.trim()).filter(Boolean);
+        for (const seg of segments) {
+          const kv = seg.match(/^([A-Za-z0-9 _.-]{1,30}):\s*(.+)$/);
+          if (!kv) continue;
+          const key = kv[1].trim();
+          const keyLower = key.toLowerCase();
+          const val = kv[2].trim();
+          if (keyLower === "camera" || keyLower === "cam") {
+            const { cameraCue } = parseSingleActionClause(`Camera ${val} ${segDur}s`, "Camera", segStart, globalIdx++);
+            if (cameraCue) cameraCues.push(cameraCue);
+          } else if (keyLower === "lighting") {
+            const lVal = val.toLowerCase();
+            let preset = "bunker-blue";
+            if (lVal.includes("cyan") || lVal.includes("alert")) preset = "cyan-alert";
+            else if (lVal.includes("fire") || lVal.includes("red")) preset = "fire-clash";
+            else if (lVal.includes("storm") || lVal.includes("night")) preset = "city-storm";
+            lightingCues.push({
+              id: `light-${globalIdx++}`,
+              startSec: segStart,
+              endSec: segEnd,
+              preset,
+              label: val
+            });
+          } else if (keyLower === "vfx") {
+            vfxCues.push(...parseVfxLine(`${val} ${segStart}s ${Math.min(segDur, 4)}s`, segStart, globalIdx++));
+          } else if (keyLower === "screen" && val.toLowerCase().includes("fade")) {
+            screenOverlays.push({
+              id: `fade-${globalIdx++}`,
+              kind: "fade-black",
+              text: "Fade to Black",
+              startSec: Math.max(segStart, segEnd - 3.5),
+              endSec: segEnd
+            });
+          } else {
+            const clauses2 = val.split(/(?:\s*,\s*|\s*;\s*|\s+\bthen\b\s+)/i).map((s) => s.trim()).filter(Boolean);
+            let subCursor = segStart;
+            const perClauseDur = Math.max(1.2, segDur / Math.max(1, clauses2.length));
+            for (const c of clauses2) {
+              const { clip } = parseSingleActionClause(
+                /\d+\s*s\b/i.test(c) ? c : `${c} ${perClauseDur.toFixed(1)}s`,
+                key,
+                subCursor,
+                globalIdx++
+              );
+              if (clip) {
+                actions.push(clip);
+                subCursor = clip.endSec;
+              }
+            }
+          }
+        }
+        continue;
+      }
+      let actorName = defaultActorName;
+      let explicitStart = null;
+      const tsMatch = line.match(/^\[([^\]]+)\]\s*(.+)$/);
+      if (tsMatch) {
+        explicitStart = parseTimecodeToSec(tsMatch[1]);
+        line = tsMatch[2].trim();
+      }
+      const actorMatch = line.match(/^@?([A-Za-z0-9 _.-]{1,28}):\s*(.+)$/);
+      if (actorMatch) {
+        actorName = actorMatch[1].trim() || defaultActorName;
+        line = actorMatch[2].trim();
+      }
+      if (actorName.toLowerCase() === "vfx") {
+        vfxCues.push(...parseVfxLine(line, explicitStart ?? 0, globalIdx++));
+        continue;
+      }
+      let cursor = actorName.toLowerCase() === "camera" || actorName.toLowerCase() === "cam" ? explicitStart ?? cameraCursor : explicitStart ?? (actorCursors.get(actorName) ?? 0);
+      const clauses = line.split(/(?:\s*,\s*|\s*;\s*|\s+\bthen\b\s+)/i).map((s) => s.trim()).filter(Boolean);
+      for (const clause of clauses) {
+        const { clip, cameraCue } = parseSingleActionClause(clause, actorName, cursor, globalIdx++);
+        if (cameraCue) {
+          cameraCues.push(cameraCue);
+          if (actorName.toLowerCase() === "camera" || actorName.toLowerCase() === "cam") {
+            cursor = cameraCue.endSec;
+            cameraCursor = cursor;
+          }
+          continue;
+        }
+        if (clip) {
+          if (clip.startSec >= MAX_ANIMATION_DURATION_SEC) {
+            warnings.push("Chapter reached 60-minute cap (create Part 2 for longer movies).");
+            break;
+          }
+          if (clip.endSec > MAX_ANIMATION_DURATION_SEC) {
+            clip.endSec = MAX_ANIMATION_DURATION_SEC;
+            clip.durationSec = Math.max(0.2, clip.endSec - clip.startSec);
+          }
+          actions.push(clip);
+          cursor = clip.endSec;
+          actorCursors.set(actorName, cursor);
+        }
+      }
+    }
+  }
+  const dialogues = parseDialogueScript(dialogueScriptRaw);
+  let maxEnd = 0;
+  for (const a of actions) if (a.endSec > maxEnd) maxEnd = a.endSec;
+  for (const d of dialogues) if (d.endSec > maxEnd) maxEnd = d.endSec;
+  for (const c of cameraCues) if (c.endSec > maxEnd) maxEnd = c.endSec;
+  for (const v of vfxCues) if (v.endSec > maxEnd) maxEnd = v.endSec;
+  for (const o of screenOverlays) if (o.endSec > maxEnd) maxEnd = o.endSec;
+  return {
+    actions,
+    dialogues,
+    cameraCues,
+    vfxCues,
+    screenOverlays,
+    lightingCues,
+    totalDurationSec: Math.min(MAX_ANIMATION_DURATION_SEC, Math.max(2, Math.ceil(maxEnd * 10) / 10)),
+    warnings
+  };
+}
+
+// src/lib/bloxdSchemParser.ts
+var MAX_RENDERED_VOXELS = 32e3;
+function normalizeCoordsAndCap(blocks, name, sourceFormat) {
+  if (blocks.length === 0) {
+    return {
+      name,
+      width: 0,
+      height: 0,
+      length: 0,
+      blocks: [],
+      blockTypes: [],
+      sourceFormat
+    };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+  for (const b of blocks) {
+    if (b.x < minX) minX = b.x;
+    if (b.y < minY) minY = b.y;
+    if (b.z < minZ) minZ = b.z;
+    if (b.x > maxX) maxX = b.x;
+    if (b.y > maxY) maxY = b.y;
+    if (b.z > maxZ) maxZ = b.z;
+  }
+  const width = maxX - minX + 1;
+  const height = maxY - minY + 1;
+  const length = maxZ - minZ + 1;
+  const cx = minX + (width - 1) / 2;
+  const cz = minZ + (length - 1) / 2;
+  let warning;
+  let selected = blocks;
+  if (blocks.length > MAX_RENDERED_VOXELS) {
+    const step = Math.ceil(blocks.length / MAX_RENDERED_VOXELS);
+    selected = blocks.filter((_, idx) => idx % step === 0);
+    warning = `Large schematic (${blocks.length.toLocaleString()} blocks) optimized to ${selected.length.toLocaleString()} blocks for smooth 60fps playback.`;
+  }
+  const centered = [];
+  const typeSet = /* @__PURE__ */ new Set();
+  for (const b of selected) {
+    const nb = {
+      x: Math.round(b.x - cx),
+      y: Math.round(b.y - minY),
+      z: Math.round(b.z - cz),
+      type: b.type || "Stone"
+    };
+    typeSet.add(nb.type);
+    centered.push(nb);
+  }
+  return {
+    name,
+    width,
+    height,
+    length,
+    blocks: centered,
+    blockTypes: Array.from(typeSet).sort(),
+    sourceFormat,
+    warning
+  };
+}
+function buildLalmonirhatBunkerMap() {
+  const blocks = [];
+  for (let x = -11; x <= 11; x++) {
+    for (let z = -11; z <= 11; z++) {
+      const distSq = x * x + z * z;
+      let floorType = "Smooth Stone";
+      if (Math.abs(x) <= 2 && Math.abs(z) <= 2) {
+        floorType = (x + z) % 2 === 0 ? "Diamond Block" : "Iron Block";
+      } else if (distSq >= 95 || Math.abs(x) === 11 || Math.abs(z) === 11) {
+        floorType = "Coal Block";
+      } else if (Math.abs(x) === 5 && Math.abs(z) <= 5 || Math.abs(z) === 5 && Math.abs(x) <= 5) {
+        floorType = "Iron Block";
+      }
+      blocks.push({ x, y: 0, z, type: floorType });
+      const isBackOrSideWall = z === -11 || Math.abs(x) === 11;
+      if (isBackOrSideWall) {
+        for (let y = 1; y <= 6; y++) {
+          const isStripe = y === 3;
+          blocks.push({
+            x,
+            y,
+            z,
+            type: isStripe ? "Iron Block" : y >= 5 ? "Obsidian" : "Stone Bricks"
+          });
+        }
+      }
+    }
+  }
+  const pillars = [
+    [-8, -7],
+    [8, -7],
+    [-8, 6],
+    [8, 6]
+  ];
+  for (const [px, pz] of pillars) {
+    for (let y = 1; y <= 5; y++) {
+      blocks.push({ x: px, y, z: pz, type: y === 3 ? "Diamond Block" : "Iron Block" });
+    }
+    blocks.push({ x: px, y: 6, z: pz, type: "Cyan Torch" });
+  }
+  for (let x = -6; x <= 6; x++) {
+    if (Math.abs(x) <= 5) {
+      blocks.push({ x, y: 1, z: -9, type: "Obsidian" });
+      blocks.push({ x, y: 2, z: -9, type: Math.abs(x) === 0 ? "Diamond Block" : "Glass" });
+      blocks.push({ x, y: 3, z: -9, type: "Glass" });
+      blocks.push({ x, y: 4, z: -9, type: "Iron Block" });
+    }
+  }
+  return normalizeCoordsAndCap(blocks, "Lalmonirhat_Bunker (Rangpur, BD)", "preset");
+}
+
+// src/lib/blackoutPart2Preset.ts
+var BLACKOUT_PART2_ACTION_SCRIPT = `====================================================================
+MOVIE: BLACKOUT: A BLOXD MOVIE \u2014 PART 2 (06:00 - 10:00 MINUTES)
+DIRECTOR: ZayroBangladeshYT (@bloxd-ZayroYT)
+====================================================================
+
+[ON-SCREEN LOCATION TAG]:
+- 06:02 | "CLASSIFIED BUNKER \u2014 LALMONIRHAT, RANGPUR, BANGLADESH"
+- 08:12 | "RUINED CITY STREETS \u2014 GLOBAL FRONT"
+
+[SCENE 6: THE WAR ROOM IN LALMONIRHAT, RANGPUR]
+06:00 - 06:20 | BD_Commander: stand tall, look around | Camera: pan | Lighting: blue hologram glow
+06:00 - 06:20 | RUS_General: hold pose 10s, walk forward 1 step | Camera: pan
+06:20 - 06:40 | China_General: step forward 1 step, wave 2.5s | Camera: zoom
+06:20 - 06:40 | Turkey_General: look camera, walk backward 1 step | Camera: zoom
+06:40 - 07:05 | PK_General: point forward 3s, hold pose 8s | Camera: over-shoulder
+06:40 - 07:05 | KSA_General: step forward 1 step, nod look camera | Camera: over-shoulder
+07:05 - 07:15 | BD_Commander: turn around, walk forward 2 steps | Camera: low-hero
+
+[SCENE 7: ACTIVATING THE BLACK TRACER PROTOCOL]
+07:15 - 07:35 | BD_Commander: aim weapon 2s, kneel 1.5s, wave 2.5s | Lighting: cyan alert pulse | Camera: cinematic-zoom
+07:15 - 07:35 | RUS_General: step back 2 steps | PK_General: step back 2 steps
+07:35 - 08:10 | BD_Commander: hold pose 12s, point forward 3s | VFX: blue_energy 455s 6s | Camera: orbit 15s
+
+[SCENE 8: NIGHTFALL \u2014 THE CITY BATTLEFIELD]
+08:10 - 08:30 | Demon_Lord: roar pose 4s, step forward 2 steps, swing 2s | Shadow_Demon: walk forward 3 steps, look around | Camera: low-hero shake 0.4 | Lighting: city storm night
+08:30 - 09:00 | Black_Tracer_Lead: jump 1.5s, point forward 2s, dash forward 4 steps | Camera: close_up heroic_angle | VFX: weapon_glow_blue 510s 10s
+
+[SCENE 9: FIRST CLASH & CLIFFHANGER]
+09:00 - 09:15 | Drop_Pod: hold pose 2s | VFX: massive_explosion 540s 3.5s, blue_energy 541s 5s | Camera: shake 0.85 3.5s
+09:15 - 09:40 | Black_Tracer_Lead: dash forward 3 steps, combo slash 3, spin attack 1.5s | Shadow_Demon: take hit, knockback, fall down | VFX: hit-sparks 556s 2.5s | Camera: orbit 18s
+09:15 - 09:40 | Tracer_Sniper: aim weapon 3s, shoot projectile 2s, shoot projectile 2s | Tracer_Heavy: run forward 3 steps, shoot projectile 2s | Lighting: fire clash
+09:40 - 10:00 | Demon_Lord: roar 4s, cast portal 3s, walk forward 2 steps | Black_Tracer_Lead: swing 1.5s, hold pose 10s | Camera: wide zoom | Screen: fade to black
+
+[ON-SCREEN END TEXT]:
+- 09:55 | "TO BE CONTINUED IN PART 3 (10:00 - 15:00)..."`;
+var BLACKOUT_PART2_DIALOGUE_SCRIPT = `[DIALOGUE - RUS_General (grim voice)]:
+06:16 - 06:24 | RUS_General: "Our armored divisions are wiped out. Conventional missiles bounce right off those monsters."
+
+[DIALOGUE - China_General & Turkey_General]:
+06:25 - 06:33 | China_General: "Eastern defenses have collapsed. Nothing we have can pierce their armor."
+06:34 - 06:42 | Turkey_General: "Even our air superiority is useless against the Demon Lord."
+
+[DIALOGUE - PK_General & KSA_General]:
+06:44 - 06:52 | PK_General: "Then why summon us all the way to Lalmonirhat, Commander? What is left?"
+06:53 - 07:01 | KSA_General: "Speak, brother. We are out of time."
+
+[DIALOGUE - BD_Commander]:
+07:03 - 07:14 | BD_Commander: "Generals... our conventional armies failed. So now we activate Protocol Zero."
+07:18 - 07:32 | BD_Commander: "Behold \u2014 The Black Tracer Special Force! Deploying globally right now."
+
+[VOICEOVER - NARRATOR]:
+07:40 - 08:06 | NARRATOR: "From the secret depths of Lalmonirhat, the elite Bloxd cyber-troopers launch into Earth's darkest hour."
+08:14 - 08:28 | NARRATOR: "Across burning cities overrun by Shadow Demons, Earth's last line of defense falls from the sky."
+
+[DIALOGUE - Black_Tracer_Lead & Demon_Lord]:
+08:42 - 08:56 | Black_Tracer_Lead: "Squad, lock energy blades! Zero mercy for the Abyss!"
+09:18 - 09:34 | Tracer_Sniper: "Targets locked! Clearing the perimeter for Black Tracer Lead!"
+09:42 - 09:54 | Demon_Lord: "Mortal insects... You dare challenge the Abyssal Throne?!"`;
+function buildBlackoutPart2ProjectPayload() {
+  const parsed = parseAnimationScript(
+    BLACKOUT_PART2_ACTION_SCRIPT,
+    BLACKOUT_PART2_DIALOGUE_SCRIPT,
+    "Black_Tracer_Lead"
+  );
+  const bunkerRange = [0, 489.9];
+  const cityRange = [490, 605];
+  const assets = [
+    // Scene 6-7 War Room Cast (semi-circle around Hologram_War_Table at [0,1,0])
+    {
+      id: "p2-bd-commander",
+      name: "BD_Commander",
+      kind: "bloxd-character",
+      visible: true,
+      position: [0, 1, -2.2],
+      rotationDeg: [0, 0, 0],
+      scale: 1,
+      castSlotId: "cast-bd-commander",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-rus-general",
+      name: "RUS_General",
+      kind: "bloxd-character",
+      visible: true,
+      position: [-2.4, 1, -1.2],
+      rotationDeg: [0, 52, 0],
+      scale: 1,
+      castSlotId: "cast-rus-general",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-china-general",
+      name: "China_General",
+      kind: "bloxd-character",
+      visible: true,
+      position: [2.4, 1, -1.2],
+      rotationDeg: [0, -52, 0],
+      scale: 1,
+      castSlotId: "cast-china-general",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-turkey-general",
+      name: "Turkey_General",
+      kind: "bloxd-character",
+      visible: true,
+      position: [2.5, 1, 1.3],
+      rotationDeg: [0, -125, 0],
+      scale: 1,
+      castSlotId: "cast-turkey-general",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-pk-general",
+      name: "PK_General",
+      kind: "bloxd-character",
+      visible: true,
+      position: [-2.5, 1, 1.3],
+      rotationDeg: [0, 125, 0],
+      scale: 1,
+      castSlotId: "cast-pk-general",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-ksa-general",
+      name: "KSA_General",
+      kind: "bloxd-character",
+      visible: true,
+      position: [-0.9, 1, 2.5],
+      rotationDeg: [0, 165, 0],
+      scale: 1,
+      castSlotId: "cast-ksa-general",
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-holo-table",
+      name: "Hologram_War_Table",
+      kind: "builtin-prop",
+      propKind: "hologram-table",
+      visible: true,
+      position: [0, 1, 0],
+      rotationDeg: [0, 0, 0],
+      scale: 1,
+      activeTimeRange: bunkerRange
+    },
+    {
+      id: "p2-red-button",
+      name: "Red_Protocol_Button",
+      kind: "builtin-prop",
+      propKind: "red-protocol-button",
+      visible: true,
+      position: [0, 1, -3.7],
+      rotationDeg: [0, 0, 0],
+      scale: 1,
+      activeTimeRange: bunkerRange
+    },
+    // Scene 8-9 City Battlefield Cast
+    {
+      id: "p2-black-tracer-lead",
+      name: "Black_Tracer_Lead",
+      kind: "bloxd-character",
+      visible: true,
+      position: [0, 1, 4.4],
+      rotationDeg: [0, 180, 0],
+      scale: 1.04,
+      castSlotId: "cast-black-tracer-lead",
+      activeTimeRange: cityRange
+    },
+    {
+      id: "p2-tracer-sniper",
+      name: "Tracer_Sniper",
+      kind: "bloxd-character",
+      visible: true,
+      position: [-3.4, 1, 5.2],
+      rotationDeg: [0, 162, 0],
+      scale: 1,
+      castSlotId: "cast-tracer-sniper",
+      activeTimeRange: cityRange
+    },
+    {
+      id: "p2-tracer-heavy",
+      name: "Tracer_Heavy",
+      kind: "bloxd-character",
+      visible: true,
+      position: [3.2, 1, 5],
+      rotationDeg: [0, -160, 0],
+      scale: 1.06,
+      castSlotId: "cast-tracer-heavy",
+      activeTimeRange: cityRange
+    },
+    {
+      id: "p2-demon-lord",
+      name: "Demon_Lord",
+      kind: "bloxd-character",
+      visible: true,
+      position: [0, 1, -5.8],
+      rotationDeg: [0, 0, 0],
+      scale: 1.48,
+      castSlotId: "cast-demon-lord",
+      activeTimeRange: cityRange
+    },
+    {
+      id: "p2-shadow-demon",
+      name: "Shadow_Demon",
+      kind: "bloxd-character",
+      visible: true,
+      position: [-1.4, 1, -1.8],
+      rotationDeg: [0, 10, 0],
+      scale: 1.02,
+      castSlotId: "cast-shadow-demon",
+      activeTimeRange: cityRange
+    },
+    {
+      id: "p2-drop-pod",
+      name: "Drop_Pod",
+      kind: "builtin-prop",
+      propKind: "drop-pod",
+      visible: true,
+      position: [1.8, 1, 3.8],
+      rotationDeg: [0, 25, 0],
+      scale: 1,
+      activeTimeRange: cityRange
+    }
+  ];
+  return {
+    version: 2,
+    episodePart: "BLACKOUT Part 2 (06:00 - 10:00)",
+    savedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    startOffsetSec: 360,
+    sceneSwitchSec: 490,
+    secondarySchematicMapName: "City_Battlefield",
+    assets,
+    actionScript: BLACKOUT_PART2_ACTION_SCRIPT,
+    dialogueScript: BLACKOUT_PART2_DIALOGUE_SCRIPT,
+    timelineActions: parsed.actions,
+    timelineCameras: parsed.cameraCues,
+    timelineVfx: parsed.vfxCues,
+    screenOverlays: parsed.screenOverlays,
+    lightingCues: parsed.lightingCues,
+    schematicMap: buildLalmonirhatBunkerMap(),
+    skyTheme: "night",
+    timeOfDay: 22,
+    sunIntensity: 1.25,
+    ambientIntensity: 0.45,
+    fogDensity: 0.015,
+    cinemaBars: true,
+    dofBlurStrength: 0.35
+  };
+}
+function createBuiltinBlackoutPart2SavedAnimation() {
+  const payload = buildBlackoutPart2ProjectPayload();
+  const now = "2026-12-24T19:30:00.000Z";
+  return {
+    id: "anim-blackout-part-2",
+    title: "BLACKOUT: A BLOXD MOVIE \u2014 PART 2 (06:00 - 10:00)",
+    episodePart: payload.episodePart,
+    description: "Scenes 6\u20139: Lalmonirhat Classified Bunker global commanders briefing, Protocol Zero activation, Drop Pod deployment & first clash with Demon Lord.",
+    durationSec: 600,
+    startOffsetSec: 360,
+    actorCount: 11,
+    projectJson: JSON.stringify(payload),
+    createdBy: "ZayroBangladeshYT",
+    createdAt: now,
+    updatedAt: now,
+    isBuiltin: true
+  };
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
@@ -1261,6 +2180,7 @@ function createInitialStore() {
     meetingRooms: defaultMeetings,
     customGames: [],
     removedGameIds: [],
+    savedAnimations: [createBuiltinBlackoutPart2SavedAnimation()],
     socialItems: [
       {
         id: "social-zayro-yt",
@@ -1313,8 +2233,12 @@ function loadStoreFromDisk() {
       meetingRooms: Array.isArray(parsed.meetingRooms) && parsed.meetingRooms.length > 0 ? parsed.meetingRooms : base.meetingRooms,
       customGames: Array.isArray(parsed.customGames) ? parsed.customGames : base.customGames,
       removedGameIds: Array.isArray(parsed.removedGameIds) ? parsed.removedGameIds.filter((x) => typeof x === "string") : base.removedGameIds,
-      socialItems: Array.isArray(parsed.socialItems) ? parsed.socialItems : base.socialItems
+      socialItems: Array.isArray(parsed.socialItems) ? parsed.socialItems : base.socialItems,
+      savedAnimations: Array.isArray(parsed.savedAnimations) ? parsed.savedAnimations : base.savedAnimations
     };
+    if (!store.savedAnimations.some((a) => a.id === "anim-blackout-part-2")) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
     for (const sysRank of base.ranks) {
       if (!store.ranks.some((r) => r.id === sysRank.id)) {
         store.ranks.push(sysRank);
@@ -1393,8 +2317,12 @@ async function loadStoreFromRedisIfConfigured() {
       customGames: Array.isArray(parsed.customGames) ? parsed.customGames : base.customGames,
       removedGameIds: Array.isArray(parsed.removedGameIds) ? parsed.removedGameIds.filter((x) => typeof x === "string") : base.removedGameIds,
       socialItems: Array.isArray(parsed.socialItems) ? parsed.socialItems : base.socialItems,
-      textureGenApplications: Array.isArray(parsed.textureGenApplications) ? parsed.textureGenApplications : base.textureGenApplications
+      textureGenApplications: Array.isArray(parsed.textureGenApplications) ? parsed.textureGenApplications : base.textureGenApplications,
+      savedAnimations: Array.isArray(parsed.savedAnimations) ? parsed.savedAnimations : base.savedAnimations
     };
+    if (!store.savedAnimations.some((a) => a.id === "anim-blackout-part-2")) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
     for (const sysRank of base.ranks) {
       if (!store.ranks.some((r) => r.id === sysRank.id)) {
         store.ranks.push(sysRank);
@@ -2787,7 +3715,8 @@ async function startServer() {
       liveStreams: getPublicLiveStreams(),
       customGames: store.customGames,
       removedGameIds: store.removedGameIds,
-      socialItems: store.socialItems
+      socialItems: store.socialItems,
+      savedAnimations: user.isOwner || perms.isAdmin ? store.savedAnimations : []
     });
   });
   app.post("/api/live/start", requireAuth, (req, res) => {
@@ -5422,6 +6351,105 @@ async function startServer() {
     res.setHeader("Content-Disposition", 'attachment; filename="zayro-studio-full-code.zip"');
     res.send(zipBuffer);
   });
+  app.get("/api/admin/animations", requireAuth, (req, res) => {
+    const user = req.authUser;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: "Admin access required." });
+      return;
+    }
+    res.json({ animations: store.savedAnimations });
+  });
+  app.post("/api/admin/animations", requireAuth, (req, res) => {
+    const user = req.authUser;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: "Admin access required." });
+      return;
+    }
+    const rawId = typeof req.body?.id === "string" ? req.body.id.trim().slice(0, 80) : "";
+    const title = String(req.body?.title || "").trim();
+    const episodePart = String(req.body?.episodePart || "").trim().slice(0, 100);
+    const description = String(req.body?.description || "").trim().slice(0, 320);
+    const projectJson = typeof req.body?.projectJson === "string" ? req.body.projectJson : "";
+    const durationSec = Math.max(1, Math.min(7200, Number(req.body?.durationSec) || 60));
+    const startOffsetSec = Math.max(0, Math.min(7200, Number(req.body?.startOffsetSec) || 0));
+    const actorCount = Math.max(0, Math.min(200, Math.floor(Number(req.body?.actorCount) || 0)));
+    if (title.length < 2 || title.length > 120) {
+      res.status(400).json({ error: "Animation title must be 2 to 120 characters." });
+      return;
+    }
+    if (!projectJson || projectJson.length > 3.5 * 1024 * 1024) {
+      res.status(400).json({ error: "Animation project JSON is empty or exceeds 3.5 MB." });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(projectJson);
+      if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.assets)) {
+        res.status(400).json({ error: "Invalid animation project JSON structure." });
+        return;
+      }
+    } catch {
+      res.status(400).json({ error: "Invalid JSON in projectJson." });
+      return;
+    }
+    const now = (/* @__PURE__ */ new Date()).toISOString();
+    const existingIdx = rawId ? store.savedAnimations.findIndex((a) => a.id === rawId) : -1;
+    let savedItem;
+    if (existingIdx >= 0) {
+      const prev = store.savedAnimations[existingIdx];
+      savedItem = {
+        ...prev,
+        title,
+        episodePart: episodePart || prev.episodePart,
+        description: description || prev.description,
+        durationSec,
+        startOffsetSec,
+        actorCount,
+        projectJson,
+        updatedAt: now
+      };
+      store.savedAnimations[existingIdx] = savedItem;
+    } else {
+      savedItem = {
+        id: rawId && /^[a-zA-Z0-9_-]{3,80}$/.test(rawId) ? rawId : `anim-${crypto2.randomUUID().slice(0, 8)}`,
+        title,
+        episodePart: episodePart || title,
+        description,
+        durationSec,
+        startOffsetSec,
+        actorCount,
+        projectJson,
+        createdBy: user.username,
+        createdAt: now,
+        updatedAt: now,
+        isBuiltin: false
+      };
+      store.savedAnimations.unshift(savedItem);
+    }
+    schedulePersist();
+    res.json({ animation: savedItem });
+  });
+  app.delete("/api/admin/animations/:id", requireAuth, (req, res) => {
+    const user = req.authUser;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: "Admin access required." });
+      return;
+    }
+    const idx = store.savedAnimations.findIndex((a) => a.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: "Saved animation not found." });
+      return;
+    }
+    if (store.savedAnimations[idx].isBuiltin) {
+      res.status(403).json({ error: "Official built-in movie project cannot be deleted." });
+      return;
+    }
+    store.savedAnimations.splice(idx, 1);
+    schedulePersist();
+    res.json({ ok: true });
+  });
   app.get("/api/admin/backup", requireAuth, (req, res) => {
     if (!req.authUser?.isOwner) {
       res.status(403).json({ error: "Owner access required." });
@@ -5451,8 +6479,12 @@ async function startServer() {
       meetingRooms: Array.isArray(data.meetingRooms) && data.meetingRooms.length > 0 ? data.meetingRooms : base.meetingRooms,
       customGames: Array.isArray(data.customGames) ? data.customGames : base.customGames,
       removedGameIds: Array.isArray(data.removedGameIds) ? data.removedGameIds.filter((x) => typeof x === "string") : base.removedGameIds,
-      socialItems: Array.isArray(data.socialItems) ? data.socialItems : base.socialItems
+      socialItems: Array.isArray(data.socialItems) ? data.socialItems : base.socialItems,
+      savedAnimations: Array.isArray(data.savedAnimations) ? data.savedAnimations : base.savedAnimations
     };
+    if (!store.savedAnimations.some((a) => a.id === "anim-blackout-part-2")) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
     schedulePersist();
     res.json({ ok: true, usersCount: store.users.length });
   });

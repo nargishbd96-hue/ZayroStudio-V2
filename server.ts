@@ -9,6 +9,7 @@ import zlib from 'zlib';
 import vm from 'vm';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
+import { GoogleGenAI } from '@google/genai';
 import type {
   CallInvite,
   ChatGroup,
@@ -24,6 +25,7 @@ import type {
   RankDefinition,
   RankPermissions,
   ResourcePack,
+  SavedAnimationProject,
   SocialLinks,
   SocialMediaItem,
   SocialPlatform,
@@ -37,6 +39,9 @@ import type {
   YouTuberApplication,
 } from './src/types.ts';
 import { CodmRoomManager } from './server/codmManager.ts';
+import { buildFullWindowsAppZip } from './server/windowsPackage.ts';
+import { buildVercelSourceZip, buildVercelStaticZip } from './server/vercelPackage.ts';
+import { createBuiltinBlackoutPart2SavedAnimation } from './src/lib/blackoutPart2Preset.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -131,6 +136,7 @@ interface StudioStore {
   customGames: CustomGameEntry[];
   removedGameIds: string[];
   socialItems: SocialMediaItem[];
+  savedAnimations: SavedAnimationProject[];
 }
 
 function hashPassword(password: string): string {
@@ -442,6 +448,7 @@ function createInitialStore(): StudioStore {
     meetingRooms: defaultMeetings,
     customGames: [],
     removedGameIds: [],
+    savedAnimations: [createBuiltinBlackoutPart2SavedAnimation()],
     socialItems: [
       {
         id: 'social-zayro-yt',
@@ -517,7 +524,14 @@ function loadStoreFromDisk(): void {
         ? parsed.removedGameIds.filter((x): x is string => typeof x === 'string')
         : base.removedGameIds,
       socialItems: Array.isArray(parsed.socialItems) ? parsed.socialItems : base.socialItems,
+      savedAnimations: Array.isArray(parsed.savedAnimations)
+        ? parsed.savedAnimations
+        : base.savedAnimations,
     };
+
+    if (!store.savedAnimations.some((a) => a.id === 'anim-blackout-part-2')) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
 
     for (const sysRank of base.ranks) {
       if (!store.ranks.some((r) => r.id === sysRank.id)) {
@@ -626,7 +640,13 @@ async function loadStoreFromRedisIfConfigured(): Promise<void> {
       textureGenApplications: Array.isArray(parsed.textureGenApplications)
         ? parsed.textureGenApplications
         : base.textureGenApplications,
+      savedAnimations: Array.isArray(parsed.savedAnimations)
+        ? parsed.savedAnimations
+        : base.savedAnimations,
     };
+    if (!store.savedAnimations.some((a) => a.id === 'anim-blackout-part-2')) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
     for (const sysRank of base.ranks) {
       if (!store.ranks.some((r) => r.id === sysRank.id)) {
         store.ranks.push(sysRank);
@@ -936,6 +956,8 @@ function buildZipBuffer(entries: Array<{ name: string; data: Buffer }>): Buffer 
 const EXCLUDED_SOURCE_DIRS = new Set([
   'node_modules',
   'dist',
+  'dist-server',
+  'dev-dist',
   '.data',
   '.git',
   'coverage',
@@ -1343,6 +1365,31 @@ async function startServer(): Promise<void> {
       persistence: REDIS_URL && REDIS_TOKEN ? 'upstash-redis+disk' : 'disk',
       uptimeSec: Math.round(process.uptime()),
     });
+  });
+
+  // Full Identical Windows Desktop App Package (bundles the real compiled dist/ build)
+  app.get('/api/download-windows-app', async (req, res) => {
+    try {
+      const distDir = path.resolve(ROOT_DIR, 'dist');
+      const queryOrigin = typeof req.query.origin === 'string' ? req.query.origin : '';
+      const proto = req.get('x-forwarded-proto') || req.protocol || 'https';
+      const host = req.get('host') || '';
+      const fallbackOrigin = host ? `${proto}://${host}` : '';
+      const targetOrigin = queryOrigin || fallbackOrigin;
+
+      const zipBuf = await buildFullWindowsAppZip(distDir, targetOrigin);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader(
+        'Content-Disposition',
+        'attachment; filename="ZayroStudio_Windows_App_Package.zip"'
+      );
+      res.setHeader('Content-Length', String(zipBuf.length));
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(zipBuf);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to build Windows package.';
+      res.status(503).json({ error: msg });
+    }
   });
 
   // Real Bloxd.io Player Skin & Cosmetics Resolver
@@ -2271,6 +2318,7 @@ async function startServer(): Promise<void> {
       customGames: store.customGames,
       removedGameIds: store.removedGameIds,
       socialItems: store.socialItems,
+      savedAnimations: user.isOwner || perms.isAdmin ? store.savedAnimations : [],
     });
   });
 
@@ -5329,23 +5377,160 @@ async function startServer(): Promise<void> {
     res.json({ content });
   });
 
-  app.get('/api/admin/source-code', requireAuth, (req: AuthedRequest, res: Response) => {
+  app.get('/api/admin/source-code', requireAuth, async (req: AuthedRequest, res: Response) => {
     if (!req.authUser?.isOwner) {
       res.status(403).json({ error: 'Owner access required.' });
       return;
     }
-    const files = collectProjectSourceFiles(ROOT_DIR);
-    const entries: Array<{ name: string; data: Buffer }> = [];
-    for (const f of files) {
-      const safe = resolveSafeSourcePath(f.path);
-      if (safe) {
-        entries.push({ name: f.path, data: fs.readFileSync(safe) });
+    try {
+      const mode = String(req.query.mode || 'source').toLowerCase();
+      if (mode === 'static') {
+        const distDir = path.join(ROOT_DIR, 'dist');
+        const zipBuffer = await buildVercelStaticZip(distDir, ROOT_DIR);
+        res.setHeader('Content-Type', 'application/zip');
+        res.setHeader('Content-Disposition', 'attachment; filename="zayro-studio-vercel-static.zip"');
+        res.setHeader('Cache-Control', 'no-store');
+        res.send(zipBuffer);
+        return;
       }
+      const files = collectProjectSourceFiles(ROOT_DIR);
+      const zipBuffer = await buildVercelSourceZip(ROOT_DIR, files, resolveSafeSourcePath);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="zayro-studio-full-code.zip"');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(zipBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Could not build Vercel deployment package.',
+      });
     }
-    const zipBuffer = buildZipBuffer(entries);
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', 'attachment; filename="zayro-studio-full-code.zip"');
-    res.send(zipBuffer);
+  });
+
+  app.get('/api/admin/source-code/vercel', requireAuth, async (req: AuthedRequest, res: Response) => {
+    if (!req.authUser?.isOwner) {
+      res.status(403).json({ error: 'Owner access required.' });
+      return;
+    }
+    try {
+      const distDir = path.join(ROOT_DIR, 'dist');
+      const zipBuffer = await buildVercelStaticZip(distDir, ROOT_DIR);
+      res.setHeader('Content-Type', 'application/zip');
+      res.setHeader('Content-Disposition', 'attachment; filename="zayro-studio-vercel-static.zip"');
+      res.setHeader('Cache-Control', 'no-store');
+      res.send(zipBuffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Could not build static Vercel package.',
+      });
+    }
+  });
+
+  // Admin / Owner Saved BloxdCut 3D Animations
+  app.get('/api/admin/animations', requireAuth, (req: AuthedRequest, res: Response) => {
+    const user = req.authUser!;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    res.json({ animations: store.savedAnimations });
+  });
+
+  app.post('/api/admin/animations', requireAuth, (req: AuthedRequest, res: Response) => {
+    const user = req.authUser!;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+
+    const rawId = typeof req.body?.id === 'string' ? req.body.id.trim().slice(0, 80) : '';
+    const title = String(req.body?.title || '').trim();
+    const episodePart = String(req.body?.episodePart || '').trim().slice(0, 100);
+    const description = String(req.body?.description || '').trim().slice(0, 320);
+    const projectJson = typeof req.body?.projectJson === 'string' ? req.body.projectJson : '';
+    const durationSec = Math.max(1, Math.min(7200, Number(req.body?.durationSec) || 60));
+    const startOffsetSec = Math.max(0, Math.min(7200, Number(req.body?.startOffsetSec) || 0));
+    const actorCount = Math.max(0, Math.min(200, Math.floor(Number(req.body?.actorCount) || 0)));
+
+    if (title.length < 2 || title.length > 120) {
+      res.status(400).json({ error: 'Animation title must be 2 to 120 characters.' });
+      return;
+    }
+    if (!projectJson || projectJson.length > 3.5 * 1024 * 1024) {
+      res.status(400).json({ error: 'Animation project JSON is empty or exceeds 3.5 MB.' });
+      return;
+    }
+    try {
+      const parsed = JSON.parse(projectJson) as { assets?: unknown };
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.assets)) {
+        res.status(400).json({ error: 'Invalid animation project JSON structure.' });
+        return;
+      }
+    } catch {
+      res.status(400).json({ error: 'Invalid JSON in projectJson.' });
+      return;
+    }
+
+    const now = new Date().toISOString();
+    const existingIdx = rawId ? store.savedAnimations.findIndex((a) => a.id === rawId) : -1;
+    let savedItem: SavedAnimationProject;
+
+    if (existingIdx >= 0) {
+      const prev = store.savedAnimations[existingIdx];
+      savedItem = {
+        ...prev,
+        title,
+        episodePart: episodePart || prev.episodePart,
+        description: description || prev.description,
+        durationSec,
+        startOffsetSec,
+        actorCount,
+        projectJson,
+        updatedAt: now,
+      };
+      store.savedAnimations[existingIdx] = savedItem;
+    } else {
+      savedItem = {
+        id: rawId && /^[a-zA-Z0-9_-]{3,80}$/.test(rawId) ? rawId : `anim-${crypto.randomUUID().slice(0, 8)}`,
+        title,
+        episodePart: episodePart || title,
+        description,
+        durationSec,
+        startOffsetSec,
+        actorCount,
+        projectJson,
+        createdBy: user.username,
+        createdAt: now,
+        updatedAt: now,
+        isBuiltin: false,
+      };
+      store.savedAnimations.unshift(savedItem);
+    }
+
+    schedulePersist();
+    res.json({ animation: savedItem });
+  });
+
+  app.delete('/api/admin/animations/:id', requireAuth, (req: AuthedRequest, res: Response) => {
+    const user = req.authUser!;
+    const perms = getPermissionsForUser(user);
+    if (!user.isOwner && !perms.isAdmin) {
+      res.status(403).json({ error: 'Admin access required.' });
+      return;
+    }
+    const idx = store.savedAnimations.findIndex((a) => a.id === req.params.id);
+    if (idx === -1) {
+      res.status(404).json({ error: 'Saved animation not found.' });
+      return;
+    }
+    if (store.savedAnimations[idx].isBuiltin) {
+      res.status(403).json({ error: 'Official built-in movie project cannot be deleted.' });
+      return;
+    }
+    store.savedAnimations.splice(idx, 1);
+    schedulePersist();
+    res.json({ ok: true });
   });
 
   // Owner-only Backup & Restore
@@ -5388,9 +5573,239 @@ async function startServer(): Promise<void> {
         ? data.removedGameIds.filter((x): x is string => typeof x === 'string')
         : base.removedGameIds,
       socialItems: Array.isArray(data.socialItems) ? data.socialItems : base.socialItems,
+      savedAnimations: Array.isArray(data.savedAnimations)
+        ? data.savedAnimations
+        : base.savedAnimations,
     };
+    if (!store.savedAnimations.some((a) => a.id === 'anim-blackout-part-2')) {
+      store.savedAnimations.unshift(createBuiltinBlackoutPart2SavedAnimation());
+    }
     schedulePersist();
     res.json({ ok: true, usersCount: store.users.length });
+  });
+
+  // =========================================================================
+  // GEMINI FLASH AI VIDEO ANIMATOR (Choreography + Optional Narrator TTS)
+  // =========================================================================
+  const geminiAi = process.env.GEMINI_API_KEY?.trim()
+    ? new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY.trim(),
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      })
+    : null;
+  const geminiAudioAi = process.env.GEMINI_API_KEY?.trim()
+    ? new GoogleGenAI({
+        apiKey: process.env.GEMINI_API_KEY.trim(),
+        apiVersion: 'v1beta',
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      })
+    : null;
+
+  app.post('/api/ai-animator/generate', async (req: Request, res: Response) => {
+    try {
+      if (!geminiAi) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on this server. Add it or use Offline Preview mode.',
+        });
+        return;
+      }
+      const body = req.body as {
+        prompt?: string;
+        durationSec?: number;
+        style?: string;
+        skins?: Array<{ name?: string; dataUrl?: string }>;
+        resourceTextures?: Array<{ name?: string; dataUrl?: string }>;
+      };
+
+      const promptText = String(body?.prompt || '').trim().slice(0, 1200);
+      if (!promptText) {
+        res.status(400).json({ error: 'Please describe the video animation you want to generate.' });
+        return;
+      }
+      const durationSec = Math.max(6, Math.min(30, Number(body?.durationSec) || 12));
+      const style = String(body?.style || 'Action Movie').slice(0, 60);
+      const skins = Array.isArray(body?.skins) ? body.skins.slice(0, 4) : [];
+      const textures = Array.isArray(body?.resourceTextures) ? body.resourceTextures.slice(0, 6) : [];
+
+      const skinDesc =
+        skins.length > 0
+          ? skins.map((s, idx) => `slotIndex=${idx}: ${String(s.name || `Hero_${idx + 1}`)}`).join(', ')
+          : 'slotIndex=0: Hero_1, slotIndex=1: Rival_2';
+      const texDesc =
+        textures.length > 0
+          ? textures.map((t) => String(t.name || 'block.png')).join(', ')
+          : 'procedural stone and grass voxel blocks';
+
+      const sysInstruction =
+        `You are a 3D Minecraft/Bloxd voxel movie director. Create a cohesive ${durationSec}-second ` +
+        `multi-scene animated movie plan in JSON matching the user's prompt.\n` +
+        `Style: ${style}\n` +
+        `Available character slots: ${skinDesc}\n` +
+        `Uploaded resource pack block textures: ${texDesc}\n` +
+        `Rules:\n` +
+        `- Create 3 to 5 continuous scenes covering 0 to ${durationSec} seconds without gaps.\n` +
+        `- Keep actor positions within [-7, 7] on X and Z.\n` +
+        `- Each scene must include dynamic actions ('idle','walk','sprint','attack','jump','wave') and vivid subtitles.\n` +
+        `- narrationScript should be 1-3 punchy spoken narrator sentences matching the movie mood.`;
+
+      const multimodalInputs: Array<
+        | { type: 'text'; text: string }
+        | { type: 'image'; data: string; mime_type: 'image/png' | 'image/jpeg' }
+      > = [{ type: 'text', text: `${sysInstruction}\n\nUser Story Prompt: ${promptText}` }];
+
+      const attachImagePart = (dataUrl?: string) => {
+        if (!dataUrl || typeof dataUrl !== 'string') return;
+        const m = dataUrl.match(/^data:(image\/(?:png|jpeg));base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return;
+        if (m[2].length > 350_000) return; // keep payload lightweight
+        multimodalInputs.push({
+          type: 'image',
+          data: m[2],
+          mime_type: m[1] as 'image/png' | 'image/jpeg',
+        });
+      };
+
+      for (const s of skins) attachImagePart(s.dataUrl);
+      for (const t of textures.slice(0, 3)) attachImagePart(t.dataUrl);
+
+      const interaction = await geminiAi.interactions.create({
+        model: 'gemini-helium',
+        input: multimodalInputs,
+        store: false,
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              lightingTheme: { type: 'string', enum: ['daylight', 'sunset', 'night', 'cyber'] },
+              skyHex: { type: 'string' },
+              groundHex: { type: 'string' },
+              narrationScript: { type: 'string' },
+              scenes: {
+                type: 'array',
+                items: {
+                  type: 'object',
+                  properties: {
+                    startSec: { type: 'number' },
+                    endSec: { type: 'number' },
+                    subtitle: { type: 'string' },
+                    cameraMode: {
+                      type: 'string',
+                      enum: ['orbit', 'push-in', 'pan-left', 'wide-battle', 'hero-low'],
+                    },
+                    vfx: {
+                      type: 'string',
+                      enum: ['none', 'sparks', 'shockwave', 'portal', 'rain'],
+                    },
+                    actors: {
+                      type: 'array',
+                      items: {
+                        type: 'object',
+                        properties: {
+                          slotIndex: { type: 'number' },
+                          label: { type: 'string' },
+                          action: {
+                            type: 'string',
+                            enum: ['idle', 'walk', 'sprint', 'attack', 'jump', 'wave'],
+                          },
+                          startX: { type: 'number' },
+                          startZ: { type: 'number' },
+                          endX: { type: 'number' },
+                          endZ: { type: 'number' },
+                          facingYawDeg: { type: 'number' },
+                        },
+                        required: [
+                          'slotIndex',
+                          'label',
+                          'action',
+                          'startX',
+                          'startZ',
+                          'endX',
+                          'endZ',
+                        ],
+                      },
+                    },
+                  },
+                  required: ['startSec', 'endSec', 'subtitle', 'cameraMode', 'vfx', 'actors'],
+                },
+              },
+            },
+            required: ['title', 'lightingTheme', 'skyHex', 'groundHex', 'narrationScript', 'scenes'],
+          },
+        },
+      });
+
+      const rawJson = interaction.output_text || '{}';
+      const parsed = JSON.parse(rawJson) as Record<string, unknown>;
+      res.json({ ok: true, plan: parsed });
+    } catch (err) {
+      console.error('Gemini AI Animator generation failed:', err);
+      res.status(502).json({
+        error: 'Gemini Flash could not generate the video plan right now. Please try again.',
+      });
+    }
+  });
+
+  app.post('/api/ai-animator/tts', async (req: Request, res: Response) => {
+    try {
+      if (!geminiAudioAi) {
+        res.status(503).json({ error: 'GEMINI_API_KEY is not configured for voiceover.' });
+        return;
+      }
+      const body = req.body as { text?: string; voiceName?: string };
+      const text = String(body?.text || '').trim().slice(0, 600);
+      if (!text) {
+        res.status(400).json({ error: 'Narration text is required.' });
+        return;
+      }
+      const voice = ['Kore', 'Puck', 'Charon', 'Aoede'].includes(String(body?.voiceName))
+        ? String(body.voiceName)
+        : 'Charon';
+
+      const interaction = await geminiAudioAi.interactions.create({
+        model: 'gemini-3.8-flash-lite-tts',
+        input: text,
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: 'en-US',
+              voice,
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audioBase64 = interaction.output_audio?.data;
+      if (!audioBase64) {
+        res.status(502).json({ error: 'Audio output unavailable.' });
+        return;
+      }
+      res.json({ ok: true, audioBase64, mimeType: 'audio/wav' });
+    } catch (err) {
+      console.error('Gemini TTS failed:', err);
+      res.status(502).json({ error: 'Voiceover generation failed.' });
+    }
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ noServer: true });
+  server.on('upgrade', (req, socket, head) => {
+    try {
+      const url = new URL(req.url || '/', 'http://localhost');
+      if (url.pathname === '/ws') {
+        wss.handleUpgrade(req, socket, head, (ws) => {
+          wss.emit('connection', ws, req);
+        });
+      } else if (process.env.DISABLE_HMR === 'true') {
+        socket.destroy();
+      }
+    } catch {
+      socket.destroy();
+    }
   });
 
   // Vite in dev, dist/ in production (auto-detect Render or `npm start` so Vite dev never runs in prod!)
@@ -5403,7 +5818,10 @@ async function startServer(): Promise<void> {
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -5432,9 +5850,6 @@ async function startServer(): Promise<void> {
     console.error('Unhandled API error:', err);
     res.status(err?.status || 500).json({ error: 'Server error occurred. Please retry.' });
   });
-
-  const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
 
   wss.on('connection', (ws: WebSocket) => {
     const socketId = crypto.randomUUID();

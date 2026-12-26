@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CodmTeam, CodmWeaponId } from '../../lib/codmTypes';
+import type { CodmGrenadeId, CodmMuzzleId, CodmOpticId, CodmTeam, CodmWeaponId } from '../../lib/codmTypes';
 
 // =========================================================================
 // PROCEDURAL WEB AUDIO ENGINE FOR CODM TACTICAL OPS
@@ -19,18 +19,18 @@ function getAudioCtx(): AudioContext | null {
   return audioCtx;
 }
 
-export function playCodmGunshot(weaponId: CodmWeaponId, muted: boolean): void {
+export function playCodmGunshot(weaponId: CodmWeaponId, muted: boolean, silenced = false): void {
   if (muted) return;
   const ctx = getAudioCtx();
   if (!ctx) return;
   const now = ctx.currentTime;
 
   // Noise burst
-  const len = weaponId === 'dlq33' ? 0.24 : weaponId === 'by15' ? 0.2 : 0.11;
+  const len = silenced ? 0.08 : weaponId === 'dlq33' ? 0.24 : weaponId === 'by15' ? 0.2 : 0.11;
   const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * len), ctx.sampleRate);
   const data = buf.getChannelData(0);
   for (let i = 0; i < data.length; i++) {
-    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.28));
+    data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * (silenced ? 0.18 : 0.28)));
   }
   const src = ctx.createBufferSource();
   src.buffer = buf;
@@ -38,12 +38,20 @@ export function playCodmGunshot(weaponId: CodmWeaponId, muted: boolean): void {
   const filter = ctx.createBiquadFilter();
   filter.type = 'lowpass';
   filter.frequency.setValueAtTime(
-    weaponId === 'dlq33' ? 1400 : weaponId === 'by15' ? 1100 : weaponId === 'qq9' ? 2600 : 1900,
+    silenced
+      ? 920
+      : weaponId === 'dlq33'
+        ? 1400
+        : weaponId === 'by15'
+          ? 1100
+          : weaponId === 'qq9'
+            ? 2600
+            : 1900,
     now
   );
 
   const gain = ctx.createGain();
-  gain.gain.setValueAtTime(weaponId === 'dlq33' ? 0.28 : 0.18, now);
+  gain.gain.setValueAtTime(silenced ? 0.095 : weaponId === 'dlq33' ? 0.28 : 0.18, now);
   gain.gain.exponentialRampToValueAtTime(0.001, now + len);
 
   src.connect(filter);
@@ -54,10 +62,10 @@ export function playCodmGunshot(weaponId: CodmWeaponId, muted: boolean): void {
   // Low-end mechanical punch
   const osc = ctx.createOscillator();
   const oscGain = ctx.createGain();
-  osc.type = 'triangle';
-  osc.frequency.setValueAtTime(weaponId === 'dlq33' ? 130 : weaponId === 'by15' ? 110 : 175, now);
-  osc.frequency.exponentialRampToValueAtTime(38, now + 0.09);
-  oscGain.gain.setValueAtTime(0.22, now);
+  osc.type = silenced ? 'sine' : 'triangle';
+  osc.frequency.setValueAtTime(silenced ? 260 : weaponId === 'dlq33' ? 130 : weaponId === 'by15' ? 110 : 175, now);
+  osc.frequency.exponentialRampToValueAtTime(silenced ? 95 : 38, now + 0.08);
+  oscGain.gain.setValueAtTime(silenced ? 0.09 : 0.22, now);
   oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
   osc.connect(oscGain);
   oscGain.connect(ctx.destination);
@@ -125,6 +133,85 @@ export function playCodmVoteTick(finalStart: boolean, muted: boolean): void {
   osc.stop(now + (finalStart ? 0.26 : 0.09));
 }
 
+export function playCodmGrenadeSfx(kind: CodmGrenadeId, muted: boolean): void {
+  if (muted) return;
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  if (kind === 'frag') {
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.5), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.35));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.45, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  } else if (kind === 'smoke') {
+    const buf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 0.6), ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < data.length; i++) {
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.5));
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.setValueAtTime(2200, now);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  } else {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(2900, now);
+    osc.frequency.exponentialRampToValueAtTime(2400, now + 0.55);
+    gain.gain.setValueAtTime(0.18, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.56);
+  }
+}
+
+export function playCodmKillstreakSfx(
+  kind: 'uav' | 'boost' | 'airstrike',
+  muted: boolean
+): void {
+  if (muted) return;
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  const notes = kind === 'uav' ? [660, 880, 1100] : kind === 'boost' ? [523, 784, 1046] : [220, 180, 140];
+  notes.forEach((freq, idx) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = kind === 'airstrike' ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(freq, now + idx * 0.08);
+    gain.gain.setValueAtTime(0.11, now + idx * 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.08 + 0.14);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now + idx * 0.08);
+    osc.stop(now + idx * 0.08 + 0.15);
+  });
+}
+
 // =========================================================================
 // 3D PROCEDURAL WEAPON VIEWMODEL BUILDER
 // =========================================================================
@@ -135,7 +222,11 @@ export interface WeaponViewModel {
   dispose: () => void;
 }
 
-export function createWeaponViewModel(weaponId: CodmWeaponId): WeaponViewModel {
+export function createWeaponViewModel(
+  weaponId: CodmWeaponId,
+  optic: CodmOpticId = 'iron',
+  muzzle: CodmMuzzleId = 'standard'
+): WeaponViewModel {
   const group = new THREE.Group();
   const mats: THREE.Material[] = [];
   const geos: THREE.BufferGeometry[] = [];
@@ -204,15 +295,52 @@ export function createWeaponViewModel(weaponId: CodmWeaponId): WeaponViewModel {
     part(0.054, 0.056, 0.14, 0, -0.012, -0.34, 0x991b1b, 0.2, 0.72); // pump grip
   }
 
+  // Gunsmith Optic Attachment
+  if (optic === 'red-dot') {
+    part(0.048, 0.046, 0.085, 0, 0.068, -0.09, 0x0f172a, 0.85, 0.28);
+    const dotGeo = new THREE.SphereGeometry(0.007, 8, 8);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    geos.push(dotGeo);
+    mats.push(dotMat);
+    const dot = new THREE.Mesh(dotGeo, dotMat);
+    dot.position.set(0, 0.072, -0.09);
+    group.add(dot);
+  } else if (optic === 'scope-4x') {
+    const scopeGeo = new THREE.CylinderGeometry(0.028, 0.025, 0.26, 14);
+    const scopeMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.88, roughness: 0.22 });
+    geos.push(scopeGeo);
+    mats.push(scopeMat);
+    const sc = new THREE.Mesh(scopeGeo, scopeMat);
+    sc.rotation.x = Math.PI / 2;
+    sc.position.set(0, 0.082, -0.09);
+    group.add(sc);
+  }
+
+  const baseMuzzleZ = weaponId === 'dlq33' ? -0.82 : weaponId === 'qq9' ? -0.37 : -0.72;
+  let finalMuzzleZ = baseMuzzleZ;
+
+  // Gunsmith Tactical Silencer Attachment
+  if (muzzle === 'silencer') {
+    const silGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.22, 14);
+    const silMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.82, roughness: 0.3 });
+    geos.push(silGeo);
+    mats.push(silMat);
+    const sil = new THREE.Mesh(silGeo, silMat);
+    sil.rotation.x = Math.PI / 2;
+    sil.position.set(0, 0.018, baseMuzzleZ - 0.1);
+    group.add(sil);
+    finalMuzzleZ -= 0.22;
+  }
+
   const muzzleTip = new THREE.Object3D();
-  muzzleTip.position.set(0, 0.018, weaponId === 'dlq33' ? -0.82 : weaponId === 'qq9' ? -0.37 : -0.72);
+  muzzleTip.position.set(0, 0.018, finalMuzzleZ);
   group.add(muzzleTip);
 
-  const flashGeo = new THREE.OctahedronGeometry(0.075, 0);
+  const flashGeo = new THREE.OctahedronGeometry(muzzle === 'silencer' ? 0.032 : 0.075, 0);
   const flashMat = new THREE.MeshBasicMaterial({
-    color: 0xfde047,
+    color: muzzle === 'silencer' ? 0x38bdf8 : 0xfde047,
     transparent: true,
-    opacity: 0.9,
+    opacity: muzzle === 'silencer' ? 0.45 : 0.9,
   });
   geos.push(flashGeo);
   mats.push(flashMat);
