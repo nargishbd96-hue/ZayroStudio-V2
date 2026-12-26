@@ -1,4 +1,4 @@
-import bloxdCosmeticsJson from '../data/bloxd-cosmetics.json';
+import bloxdCosmeticsJson from './bloxd-cosmetics.json';
 import {
   BloxdCosmeticItem,
   BloxdCosmeticsCatalogResponse,
