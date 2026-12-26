@@ -33,6 +33,7 @@ import { useAuth } from '../context/AuthContext';
 import { FloatingFaceCamOverlay, useFaceCam } from '../context/FaceCamContext';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { MelonSlicesGame } from './MelonSlicesGame';
+import { submitLeaderboardScoreFirestore } from '../lib/firestoreOnline';
 import { DiamondSnakeGame } from './DiamondSnakeGame';
 import { ZayroGamesPortal } from '../games/ZayroGamesPortal';
 import { ZAYRO_GAMES } from '../games/zayroGamesMeta';
@@ -444,24 +445,16 @@ export const GamesSection: React.FC<GamesSectionProps> = ({
   const submitScoreToServer = useCallback(
     async (finalScore: number, finalDiamonds: number) => {
       if (!studioUser) return;
-      try {
-        const res = await authFetch('/api/leaderboard', {
-          method: 'POST',
-          body: JSON.stringify({
-            score: finalScore,
-            diamonds: finalDiamonds,
-          }),
-        });
-        if (res.ok) {
-          const updated = (await res.json()) as LeaderboardEntry[];
-          onLeaderboardUpdate(updated);
+      if (!isOfflineMode) {
+        try {
+          await submitLeaderboardScoreFirestore('leaderboard', studioUser, finalScore, finalDiamonds);
+        } catch {
+          // ignore offline submit
         }
-      } catch {
-        // ignore offline submit
       }
       await recordMiniGameScore(finalScore);
     },
-    [studioUser, authFetch, onLeaderboardUpdate, recordMiniGameScore]
+    [studioUser, isOfflineMode, recordMiniGameScore]
   );
 
   const resetAndStartGame = useCallback(() => {

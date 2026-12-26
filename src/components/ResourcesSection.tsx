@@ -6,6 +6,13 @@ import { useAuth } from '../context/AuthContext';
 import { fileToCompressedJpegBase64 } from '../lib/imageResize';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
+import {
+  createPackFirestore,
+  deletePackFirestore,
+  incrementPackDownloadFirestore,
+  triggerZeroBackendPackDownload,
+  uploadPackFileZeroBackend,
+} from '../lib/firestoreOnline';
 
 interface ResourcesSectionProps {
   packs: ResourcePack[];
@@ -42,7 +49,7 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
   onPackDeleted,
   onOpenPlayerProfile,
 }) => {
-  const { studioUser, permissions, token, authFetch, recordPackDownload, recordCreatorContribution } = useAuth();
+  const { studioUser, permissions, isOfflineMode, recordPackDownload, recordCreatorContribution } = useAuth();
   const [activeTab, setActiveTab] = useState<'All' | ResourcePack['type']>('All');
   const [query, setQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -104,41 +111,6 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
     setSelectedFile(file);
   };
 
-  const uploadBinaryFile = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('POST', '/api/packs/upload-file', true);
-      if (token) {
-        xhr.setRequestHeader('Authorization', `Bearer ${token}`);
-      }
-      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-
-      xhr.upload.onprogress = (ev) => {
-        if (ev.lengthComputable && ev.total > 0) {
-          setUploadProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)));
-        }
-      };
-
-      xhr.onload = () => {
-        try {
-          const parsed = JSON.parse(xhr.responseText || '{}') as { uploadToken?: string; error?: string };
-          if (xhr.status >= 200 && xhr.status < 300 && parsed.uploadToken) {
-            resolve(parsed.uploadToken);
-          } else {
-            reject(new Error(parsed.error || 'Could not upload pack file.'));
-          }
-        } catch {
-          reject(new Error('Invalid response during pack upload.'));
-        }
-      };
-
-      xhr.onerror = () => reject(new Error('Network error during pack file upload.'));
-      xhr.onabort = () => reject(new Error('Pack file upload was cancelled.'));
-      xhr.send(file);
-    });
-  };
-
   const handleCopy = async (pack: ResourcePack) => {
     const textToCopy = pack.codeSnippet || pack.downloadUrl;
     try {
@@ -154,28 +126,12 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
     if (pack.status !== 'approved') return;
     setDownloadingId(pack.id);
     try {
-      // Download real pack file directly from web server
-      const fileRes = await authFetch(`/api/packs/${pack.id}/file`);
-      if (fileRes.ok) {
-        const blob = await fileRes.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download =
-          pack.fileName ||
-          `${pack.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-zayro.txt`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      }
-
-      const countRes = await authFetch(`/api/packs/${pack.id}/download`, { method: 'POST' });
-      if (countRes.ok) {
-        const data = (await countRes.json()) as { id: string; downloads: number };
-        onPackDownloaded(data.id, data.downloads);
-      }
+      triggerZeroBackendPackDownload(pack);
+      const downloads = await incrementPackDownloadFirestore(pack.id);
+      onPackDownloaded(pack.id, downloads);
       await recordPackDownload(pack.id);
+    } catch {
+      // non-fatal
     } finally {
       setDownloadingId(null);
     }
@@ -185,15 +141,13 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
     if (!canDeleteAnyPack) return;
     setDeletingId(packId);
     try {
-      const res = await authFetch(`/api/packs/${encodeURIComponent(packId)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        onPackDeleted?.(packId);
-        setConfirmDeleteId(null);
-        setStatusNotice('Resource pack deleted.');
-        window.setTimeout(() => setStatusNotice(null), 3000);
-      }
+      await deletePackFirestore(packId);
+      onPackDeleted?.(packId);
+      setConfirmDeleteId(null);
+      setStatusNotice('Resource pack deleted.');
+      window.setTimeout(() => setStatusNotice(null), 3000);
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not delete pack.');
     } finally {
       setDeletingId(null);
     }
@@ -205,29 +159,39 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
     setSubmitting(true);
     setUploadProgress(selectedFile ? 0 : null);
     try {
-      let uploadToken: string | undefined;
+      let resolvedUrl = downloadUrl.trim();
+      let fileDataUrl: string | undefined;
+      let fileName: string | undefined;
+      let fileSize: number | undefined;
+
       if (selectedFile) {
-        uploadToken = await uploadBinaryFile(selectedFile);
+        const uploaded = await uploadPackFileZeroBackend(selectedFile, (pct) =>
+          setUploadProgress(pct)
+        );
+        if (uploaded.downloadUrl) resolvedUrl = uploaded.downloadUrl;
+        fileDataUrl = uploaded.fileDataUrl;
+        fileName = uploaded.fileName;
+        fileSize = uploaded.fileSize;
       }
 
-      const res = await authFetch('/api/packs', {
-        method: 'POST',
-        body: JSON.stringify({
-          type,
-          title,
-          description,
-          downloadUrl: downloadUrl.trim() || 'https://bloxd.io',
-          thumbnailBase64: thumbnailBase64 || undefined,
-          uploadToken,
-          codeSnippet: codeSnippet.trim() || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFormError(data.error || 'Could not submit pack.');
+      if (!resolvedUrl && !fileDataUrl) {
+        setFormError(
+          'Attach a pack file (under 600 KB for direct upload) OR paste a Google Drive / MediaFire / GitHub Releases link (for large files up to 200 MB).'
+        );
         return;
       }
-      const created = data as ResourcePack;
+
+      const created = await createPackFirestore(studioUser, isPrivileged, {
+        type,
+        title,
+        description,
+        downloadUrl: resolvedUrl || 'https://bloxd.io',
+        thumbnailUrl: thumbnailBase64 || undefined,
+        fileName,
+        fileSize,
+        fileDataUrl,
+        codeSnippet: codeSnippet.trim() || undefined,
+      });
       onPackCreated(created);
       await recordCreatorContribution();
       setTitle('');
@@ -240,9 +204,12 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
       if (created.status === 'pending') {
         setStatusNotice('Pack uploaded! Permission request sent to ZayroBangladeshYT.');
         window.setTimeout(() => setStatusNotice(null), 5000);
+      } else {
+        setStatusNotice('Resource pack published live!');
+        window.setTimeout(() => setStatusNotice(null), 4000);
       }
     } catch (err) {
-      setFormError(err instanceof Error ? err.message : 'Network error while submitting pack.');
+      setFormError(err instanceof Error ? err.message : 'Could not submit pack.');
     } finally {
       setSubmitting(false);
       setUploadProgress(null);
@@ -257,11 +224,11 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
           <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
             {isPrivileged
               ? 'Upload packs directly — your uploads publish immediately without approval'
-              : 'Download official Zayro Studio packs & resources (owner uploads only).'}
+              : 'Share Mods, Schematics & Texture Packs (under 600 KB direct or Google Drive/MediaFire/GitHub link up to 200 MB).'}
           </p>
         </div>
 
-        {(Boolean(studioUser?.isOwner) || studioUser?.username?.toLowerCase() === 'zayrobangladeshyt') && (
+        {!isOfflineMode && (
           <button
             type="button"
             onClick={() => setShowSubmitModal(true)}
@@ -522,7 +489,7 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
                           : 'Attach Pack File (for direct web download)'}
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        .zip, .mcpack, .schem, .json, .txt, .png (max 200 MB)
+                        Direct upload via Firebase Storage / Base64 (&lt; 600 KB) — for larger files up to 200 MB, paste a Google Drive / MediaFire / GitHub link below
                       </div>
                     </div>
                   </div>
@@ -555,12 +522,12 @@ export const ResourcesSection: React.FC<ResourcesSectionProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-300 mb-1.5">External URL (optional)</label>
+                  <label className="block text-xs font-medium text-slate-300 mb-1.5">Direct Download Link (Drive / MediaFire / GitHub)</label>
                   <input
                     type="url"
                     value={downloadUrl}
                     onChange={(e) => setDownloadUrl(e.target.value)}
-                    placeholder="https://..."
+                    placeholder="https://drive.google.com/... or GitHub Release URL"
                     className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-slate-100 focus:outline-none focus:border-cyan-500"
                   />
                 </div>

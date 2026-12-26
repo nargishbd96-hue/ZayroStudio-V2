@@ -4,6 +4,7 @@ import { RankDefinition, StudioUserPublic, StudioVideo, YouTuberApplication } fr
 import { SafeImage } from './SafeImage';
 import { useAuth } from '../context/AuthContext';
 import { AdminBadgeIcon, YouTubeRankLogo, hasYouTuberRank } from './AdminBadgeIcon';
+import { applyYouTuberFirestore, createVideoFirestore } from '../lib/firestoreOnline';
 
 interface YouTubeSectionProps {
   videos: StudioVideo[];
@@ -32,7 +33,7 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
   onYouTuberApplied,
   onOpenPlayerProfile,
 }) => {
-  const { studioUser, authFetch, toggleSaveVideo, recordCreatorContribution } = useAuth();
+  const { studioUser, permissions, toggleSaveVideo, recordCreatorContribution } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<'All' | StudioVideo['category']>('All');
   const [savedOnly, setSavedOnly] = useState(false);
   const [activeVideo, setActiveVideo] = useState<StudioVideo | null>(null);
@@ -80,21 +81,13 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
     setFormError(null);
     setSubmitting(true);
     try {
-      const res = await authFetch('/api/videos', {
-        method: 'POST',
-        body: JSON.stringify({
-          title,
-          category,
-          youtubeUrl,
-          duration,
-        }),
+      const isPrivileged = Boolean(studioUser.isOwner || permissions.isAdmin || permissions.canApprove);
+      const created = await createVideoFirestore(studioUser, isPrivileged, {
+        title,
+        category,
+        youtubeUrl,
+        duration,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setFormError(data.error || 'Could not add video.');
-        return;
-      }
-      const created = data as StudioVideo;
       onAddVideo(created);
       await recordCreatorContribution();
       setTitle('');
@@ -104,8 +97,8 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
         setStatusNotice('Video submitted! Waiting for ZayroBangladeshYT approval.');
         window.setTimeout(() => setStatusNotice(null), 5000);
       }
-    } catch {
-      setFormError('Network error while adding video.');
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Could not add video.');
     } finally {
       setSubmitting(false);
     }
@@ -116,28 +109,20 @@ export const YouTubeSection: React.FC<YouTubeSectionProps> = ({
     setYtError(null);
     setApplyingYt(true);
     try {
-      const res = await authFetch('/api/ranks/youtuber-apply', {
-        method: 'POST',
-        body: JSON.stringify({
-          channelUrl,
-          subscriberCount: Number(subscriberCount),
-          zayroVideoUrl,
-          videoViewsCount: Number(videoViewsCount),
-        }),
+      const created = await applyYouTuberFirestore(studioUser, {
+        channelUrl,
+        subscriberCount: Number(subscriberCount),
+        zayroVideoUrl,
+        videoViewsCount: Number(videoViewsCount),
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setYtError(data.error || 'Could not submit YouTuber rank application.');
-        return;
-      }
-      onYouTuberApplied(data as YouTuberApplication);
+      onYouTuberApplied(created);
       setShowYtApplyModal(false);
       setChannelUrl('');
       setZayroVideoUrl('');
       setStatusNotice('YouTuber rank application sent to ZayroBangladeshYT for review!');
       window.setTimeout(() => setStatusNotice(null), 5000);
-    } catch {
-      setYtError('Network error while submitting application.');
+    } catch (err) {
+      setYtError(err instanceof Error ? err.message : 'Could not submit YouTuber rank application.');
     } finally {
       setApplyingYt(false);
     }

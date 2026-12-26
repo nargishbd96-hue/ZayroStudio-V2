@@ -31,6 +31,11 @@ import { useAuth } from '../context/AuthContext';
 import { SafeImage } from './SafeImage';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
+import {
+  deletePackFirestore,
+  incrementPackDownloadFirestore,
+  triggerZeroBackendPackDownload,
+} from '../lib/firestoreOnline';
 
 export interface PlayerProfileContentProps {
   player: StudioUserPublic;
@@ -74,7 +79,7 @@ export const PlayerProfileContent: React.FC<PlayerProfileContentProps> = ({
   onEditOwnProfile,
   onClose,
 }) => {
-  const { studioUser, permissions, authFetch, toggleFollowPlayer, recordPackDownload } = useAuth();
+  const { studioUser, permissions, toggleFollowPlayer, recordPackDownload } = useAuth();
   const [uploadTab, setUploadTab] = useState<UploadFilter>('all');
   const [togglingFollow, setTogglingFollow] = useState(false);
   const [followError, setFollowError] = useState<string | null>(null);
@@ -156,27 +161,12 @@ export const PlayerProfileContent: React.FC<PlayerProfileContentProps> = ({
     if (pack.status !== 'approved') return;
     setDownloadingPackId(pack.id);
     try {
-      const fileRes = await authFetch(`/api/packs/${pack.id}/file`);
-      if (fileRes.ok) {
-        const blob = await fileRes.blob();
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download =
-          pack.fileName ||
-          `${pack.title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-zayro.txt`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-        URL.revokeObjectURL(url);
-      }
-
-      const countRes = await authFetch(`/api/packs/${pack.id}/download`, { method: 'POST' });
-      if (countRes.ok) {
-        const data = (await countRes.json()) as { id: string; downloads: number };
-        onPackDownloaded(data.id, data.downloads);
-      }
+      triggerZeroBackendPackDownload(pack);
+      const downloads = await incrementPackDownloadFirestore(pack.id);
+      onPackDownloaded(pack.id, downloads);
       await recordPackDownload(pack.id);
+    } catch {
+      // non-fatal
     } finally {
       setDownloadingPackId(null);
     }
@@ -185,13 +175,9 @@ export const PlayerProfileContent: React.FC<PlayerProfileContentProps> = ({
   const handleDeletePack = async (packId: string) => {
     setDeletingPackId(packId);
     try {
-      const res = await authFetch(`/api/packs/${encodeURIComponent(packId)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        onPackDeleted(packId);
-        setConfirmDeletePackId(null);
-      }
+      await deletePackFirestore(packId);
+      onPackDeleted(packId);
+      setConfirmDeletePackId(null);
     } finally {
       setDeletingPackId(null);
     }

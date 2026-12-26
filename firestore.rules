@@ -32,81 +32,319 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isSuperOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'zayrobangladeshyt@gmail.com';
+    }
+
+    function isAdmin() {
+      return isSuperOwner()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
     function isBoundedStringList(arr, maxLen) {
       return arr is list
         && arr.size() <= maxLen
-        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 120));
+        && (arr.size() == 0 || (arr[0] is string && arr[0].size() <= 128));
     }
 
-    // Validation blueprint for UserProfile
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isValidOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptionalMap(data, field, maxKeys) {
+      return !(field in data) || (data[field] is map && data[field].size() <= maxKeys);
+    }
+
+    // Entity Blueprint Validators
     function isValidUserProfile(data) {
       return data.keys().hasAll([
-          'uid',
-          'username',
-          'email',
-          'bio',
-          'avatarUrl',
-          'trophies',
-          'xp',
-          'downloadsCount',
-          'messagesSentCount',
-          'bestMiniGameScore',
-          'savedVideoIds',
-          'downloadedPackIds',
-          'joinDate',
-          'updatedAt'
+          'uid', 'username', 'email', 'bio', 'avatarUrl',
+          'trophies', 'xp', 'downloadsCount', 'messagesSentCount',
+          'bestMiniGameScore', 'savedVideoIds', 'downloadedPackIds',
+          'joinDate', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'uid',
-          'username',
-          'email',
-          'bio',
-          'avatarUrl',
-          'trophies',
-          'xp',
-          'downloadsCount',
-          'messagesSentCount',
-          'bestMiniGameScore',
-          'savedVideoIds',
-          'downloadedPackIds',
-          'joinDate',
-          'updatedAt'
+          'uid', 'username', 'email', 'bio', 'avatarUrl',
+          'trophies', 'xp', 'downloadsCount', 'messagesSentCount',
+          'bestMiniGameScore', 'savedVideoIds', 'downloadedPackIds',
+          'joinDate', 'updatedAt'
         ])
-        && data.uid is string
-        && isValidId(data.uid)
-        && data.uid == request.auth.uid
-        && data.username is string
-        && data.username.size() >= 2
-        && data.username.size() <= 32
-        && data.email is string
-        && data.email.size() >= 3
-        && data.email.size() <= 120
-        && data.bio is string
-        && data.bio.size() <= 280
-        && data.avatarUrl is string
-        && data.avatarUrl.size() <= 300
+        && data.uid is string && isValidId(data.uid) && data.uid == request.auth.uid
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 32
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 120
+        && data.bio is string && data.bio.size() <= 280
+        && data.avatarUrl is string && data.avatarUrl.size() <= 180000
         && isBoundedStringList(data.trophies, 20)
-        && data.xp is number
-        && data.xp >= 0
-        && data.xp <= 1000000
-        && data.downloadsCount is number
-        && data.downloadsCount >= 0
-        && data.downloadsCount <= 100000
-        && data.messagesSentCount is number
-        && data.messagesSentCount >= 0
-        && data.messagesSentCount <= 100000
-        && data.bestMiniGameScore is number
-        && data.bestMiniGameScore >= 0
-        && data.bestMiniGameScore <= 1000000
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && data.downloadsCount is number && data.downloadsCount >= 0 && data.downloadsCount <= 100000
+        && data.messagesSentCount is number && data.messagesSentCount >= 0 && data.messagesSentCount <= 100000
+        && data.bestMiniGameScore is number && data.bestMiniGameScore >= 0 && data.bestMiniGameScore <= 1000000
         && isBoundedStringList(data.savedVideoIds, 50)
         && isBoundedStringList(data.downloadedPackIds, 100)
         && data.joinDate is timestamp
         && data.updatedAt is timestamp;
     }
 
-    // Owner-only user profile memory
+    function isValidPublicProfile(data) {
+      return data.keys().hasAll([
+          'id', 'name', 'username', 'bio', 'avatarUrl', 'isOwner', 'isPublic',
+          'rankIds', 'xp', 'trophies', 'downloadsCount', 'messagesSentCount',
+          'bestMiniGameScore', 'bestMelonScore', 'savedVideoIds', 'downloadedPackIds',
+          'followerIds', 'followingIds', 'joinDate', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'username', 'bio', 'avatarUrl', 'isOwner', 'isPublic',
+          'rankIds', 'xp', 'trophies', 'downloadsCount', 'messagesSentCount',
+          'bestMiniGameScore', 'bestMelonScore', 'savedVideoIds', 'downloadedPackIds',
+          'followerIds', 'followingIds', 'socialLinks', 'lastPostAt', 'joinDate', 'updatedAt'
+        ])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 32
+        && data.bio is string && data.bio.size() <= 280
+        && data.avatarUrl is string && data.avatarUrl.size() <= 180000
+        && data.isOwner is bool
+        && data.isPublic is bool
+        && isBoundedStringList(data.rankIds, 20)
+        && data.xp is number && data.xp >= 0 && data.xp <= 1000000
+        && isBoundedStringList(data.trophies, 20)
+        && data.downloadsCount is number && data.downloadsCount >= 0 && data.downloadsCount <= 100000
+        && data.messagesSentCount is number && data.messagesSentCount >= 0 && data.messagesSentCount <= 100000
+        && data.bestMiniGameScore is number && data.bestMiniGameScore >= 0 && data.bestMiniGameScore <= 1000000
+        && data.bestMelonScore is number && data.bestMelonScore >= 0 && data.bestMelonScore <= 1000000
+        && isBoundedStringList(data.savedVideoIds, 50)
+        && isBoundedStringList(data.downloadedPackIds, 100)
+        && isBoundedStringList(data.followerIds, 500)
+        && isBoundedStringList(data.followingIds, 500)
+        && isValidOptionalMap(data, 'socialLinks', 10)
+        && isValidOptionalString(data, 'lastPostAt', 64)
+        && data.joinDate is string && data.joinDate.size() <= 64
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'grantedBy', 'createdAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidRank(data) {
+      return data.keys().hasAll(['id', 'name', 'color', 'isPublic', 'permissions'])
+        && data.keys().hasOnly(['id', 'name', 'color', 'iconUrl', 'description', 'isSystem', 'isPublic', 'permissions'])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 32
+        && data.color in ['cyan', 'violet', 'amber', 'emerald', 'rose']
+        && isValidOptionalString(data, 'iconUrl', 180000)
+        && isValidOptionalString(data, 'description', 200)
+        && isValidOptionalBool(data, 'isSystem')
+        && data.isPublic is bool
+        && data.permissions is map
+        && data.permissions.keys().hasAll(['isAdmin', 'canApprove', 'canManageRanks', 'canModerate'])
+        && data.permissions.keys().hasOnly(['isAdmin', 'canApprove', 'canManageRanks', 'canModerate'])
+        && data.permissions.isAdmin is bool
+        && data.permissions.canApprove is bool
+        && data.permissions.canManageRanks is bool
+        && data.permissions.canModerate is bool;
+    }
+
+    function isValidChatGroup(data) {
+      return data.keys().hasAll(['id', 'name', 'type', 'memberIds', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'description', 'type', 'isOfficial', 'memberIds', 'createdBy', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && isValidOptionalString(data, 'description', 200)
+        && data.type in ['official', 'group', 'dm']
+        && isValidOptionalBool(data, 'isOfficial')
+        && isBoundedStringList(data.memberIds, 100)
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data) {
+      return data.keys().hasAll(['id', 'roomId', 'uid', 'name', 'username', 'avatarUrl', 'text', 'reactions', 'createdAt'])
+        && data.keys().hasOnly(['id', 'roomId', 'uid', 'name', 'username', 'avatarUrl', 'text', 'imageUrl', 'reactions', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.roomId is string && isValidId(data.roomId)
+        && data.uid is string && isValidId(data.uid)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.avatarUrl is string && data.avatarUrl.size() <= 180000
+        && data.text is string && data.text.size() <= 600
+        && isValidOptionalString(data, 'imageUrl', 400000)
+        && data.reactions is map && data.reactions.size() <= 12
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll(['id', 'authorId', 'authorName', 'authorUsername', 'authorAvatarUrl', 'text', 'likes', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['id', 'authorId', 'authorName', 'authorUsername', 'authorAvatarUrl', 'text', 'imageUrl', 'videoUrl', 'videoFileName', 'likes', 'isPublic', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 32
+        && data.authorAvatarUrl is string && data.authorAvatarUrl.size() <= 180000
+        && data.text is string && data.text.size() <= 1000
+        && isValidOptionalString(data, 'imageUrl', 400000)
+        && isValidOptionalString(data, 'videoUrl', 500)
+        && isValidOptionalString(data, 'videoFileName', 120)
+        && isBoundedStringList(data.likes, 500)
+        && data.isPublic is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidPack(data) {
+      return data.keys().hasAll(['id', 'type', 'title', 'description', 'authorId', 'author', 'thumbnailUrl', 'downloadUrl', 'downloads', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'type', 'title', 'description', 'authorId', 'author', 'thumbnailUrl', 'downloadUrl', 'hasFile', 'fileName', 'fileSize', 'fileDataUrl', 'codeSnippet', 'downloads', 'status', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.type in ['Texture Pack', 'Schematic', 'Mod']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 320
+        && data.authorId is string && isValidId(data.authorId)
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 32
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 250000
+        && data.downloadUrl is string && data.downloadUrl.size() <= 600
+        && isValidOptionalBool(data, 'hasFile')
+        && isValidOptionalString(data, 'fileName', 140)
+        && isValidOptionalNumber(data, 'fileSize', 0, 209715200)
+        && isValidOptionalString(data, 'fileDataUrl', 900000)
+        && isValidOptionalString(data, 'codeSnippet', 300)
+        && data.downloads is number && data.downloads >= 0 && data.downloads <= 10000000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidVideo(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'youtubeUrl', 'youtubeId', 'thumbnailUrl', 'duration', 'authorId', 'addedBy', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'youtubeUrl', 'youtubeId', 'thumbnailUrl', 'duration', 'authorId', 'addedBy', 'status', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category in ['BedWars', 'Survival', 'Texture Packs', 'Tutorials']
+        && data.youtubeUrl is string && data.youtubeUrl.size() <= 300
+        && data.youtubeId is string && data.youtubeId.size() <= 32
+        && data.thumbnailUrl is string && data.thumbnailUrl.size() <= 300
+        && data.duration is string && data.duration.size() <= 20
+        && data.authorId is string && isValidId(data.authorId)
+        && data.addedBy is string && data.addedBy.size() >= 1 && data.addedBy.size() <= 32
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidWiki(data) {
+      return data.keys().hasAll(['id', 'title', 'category', 'summary', 'content', 'authorId', 'authorName', 'authorUsername', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'category', 'summary', 'content', 'authorId', 'authorName', 'authorUsername', 'status', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.category in ['Bloxd.io', 'Mods & Packs', 'BedWars', 'Survival', 'Tutorials', 'Other']
+        && data.summary is string && data.summary.size() <= 260
+        && data.content is string && data.content.size() >= 10 && data.content.size() <= 10000
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 60
+        && data.authorUsername is string && data.authorUsername.size() >= 1 && data.authorUsername.size() <= 32
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSpinWheel(data) {
+      return data.keys().hasAll(['id', 'title', 'status', 'packs', 'entries', 'spinSeq', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'status', 'hostUserId', 'hostUsername', 'wheelBackgroundUrl', 'wheelBackgroundColor', 'packs', 'entries', 'spinSeq', 'winnerIndex', 'lastWinner', 'isPublic', 'createdAt', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 100
+        && data.status in ['closed', 'open', 'paused']
+        && isValidOptionalString(data, 'hostUserId', 128)
+        && isValidOptionalString(data, 'hostUsername', 32)
+        && isValidOptionalString(data, 'wheelBackgroundUrl', 250000)
+        && isValidOptionalString(data, 'wheelBackgroundColor', 32)
+        && isBoundedStringList(data.packs, 50)
+        && data.entries is list && data.entries.size() <= 200
+        && data.spinSeq is number && data.spinSeq >= 0 && data.spinSeq <= 1000000
+        && (!( 'winnerIndex' in data) || data.winnerIndex == null || (data.winnerIndex is number && data.winnerIndex >= 0 && data.winnerIndex < 200))
+        && (!( 'lastWinner' in data) || data.lastWinner == null || data.lastWinner is map)
+        && data.isPublic is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'type', 'title', 'message', 'recipientUserIds', 'readBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'type', 'title', 'message', 'targetKind', 'targetId', 'roomId', 'senderUserId', 'recipientUserIds', 'status', 'readBy', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.type in ['approval_request', 'approval_result', 'chat_message', 'rank_assigned', 'system']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() <= 400
+        && isValidOptionalString(data, 'targetKind', 32)
+        && isValidOptionalString(data, 'targetId', 128)
+        && isValidOptionalString(data, 'roomId', 128)
+        && isValidOptionalString(data, 'senderUserId', 128)
+        && isBoundedStringList(data.recipientUserIds, 200)
+        && (!('status' in data) || data.status in ['pending', 'approved', 'rejected'])
+        && isBoundedStringList(data.readBy, 200)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidYouTuberApp(data) {
+      return data.keys().hasAll(['id', 'userId', 'username', 'displayName', 'channelUrl', 'subscriberCount', 'zayroVideoUrl', 'videoViewsCount', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'username', 'displayName', 'channelUrl', 'subscriberCount', 'zayroVideoUrl', 'videoViewsCount', 'status', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.channelUrl is string && data.channelUrl.size() <= 300
+        && data.subscriberCount is number && data.subscriberCount >= 500 && data.subscriberCount <= 100000000
+        && data.zayroVideoUrl is string && data.zayroVideoUrl.size() <= 300
+        && data.videoViewsCount is number && data.videoViewsCount >= 2000 && data.videoViewsCount <= 1000000000
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTextureGenApp(data) {
+      return data.keys().hasAll(['id', 'userId', 'username', 'displayName', 'bloxdUsername', 'gemsAmount', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'username', 'displayName', 'bloxdUsername', 'gemsAmount', 'proofImageUrl', 'note', 'status', 'createdAt'])
+        && data.id is string && isValidId(data.id)
+        && data.userId is string && isValidId(data.userId)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.bloxdUsername is string && data.bloxdUsername.size() >= 1 && data.bloxdUsername.size() <= 40
+        && data.gemsAmount is number && data.gemsAmount >= 1 && data.gemsAmount <= 10000000
+        && isValidOptionalString(data, 'proofImageUrl', 400000)
+        && isValidOptionalString(data, 'note', 300)
+        && data.status in ['pending', 'approved', 'rejected']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data) {
+      return data.keys().hasAll(['id', 'uid', 'username', 'score', 'diamonds', 'isPublic', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'username', 'score', 'diamonds', 'isPublic', 'updatedAt'])
+        && data.id is string && isValidId(data.id)
+        && data.uid is string && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 32
+        && data.score is number && data.score >= 0 && data.score <= 10000000
+        && data.diamonds is number && data.diamonds >= 0 && data.diamonds <= 1000000
+        && data.isPublic is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function canReadChatGroup(groupData) {
+      return isSignedIn() && (
+        groupData.type == 'official'
+        || groupData.type == 'group'
+        || request.auth.uid in groupData.memberIds
+        || isAdmin()
+      );
+    }
+
+    // 1. Private User Profiles (PII Isolated: owner or admin only)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
 
       allow create: if isVerifiedUser()
@@ -125,23 +363,323 @@ service cloud.firestore {
         && incoming().joinDate == existing().joinDate
         && incoming().updatedAt == request.time
         && (
-          // Action: Edit profile bio, username, & avatar
           incoming().diff(existing()).affectedKeys().hasOnly(['username', 'bio', 'avatarUrl', 'updatedAt'])
-          ||
-          // Action: Progress & activity memory sync
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'trophies',
-            'xp',
-            'downloadsCount',
-            'messagesSentCount',
-            'bestMiniGameScore',
-            'savedVideoIds',
-            'downloadedPackIds',
-            'updatedAt'
+          || incoming().diff(existing()).affectedKeys().hasOnly([
+            'trophies', 'xp', 'downloadsCount', 'messagesSentCount',
+            'bestMiniGameScore', 'savedVideoIds', 'downloadedPackIds', 'updatedAt'
           ])
         );
 
-      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+      allow delete: if isVerifiedUser() && isValidId(userId) && (isOwner(userId) || isAdmin());
+    }
+
+    // 2. Public Community Profiles (NO email PII)
+    match /publicProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().id == request.auth.uid
+        && incoming().isPublic == true
+        && incoming().isOwner == isSuperOwner()
+        && (isSuperOwner() || incoming().rankIds.size() == 0)
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidPublicProfile(incoming())
+        && incoming().id == existing().id
+        && incoming().joinDate == existing().joinDate
+        && incoming().updatedAt == request.time
+        && (
+          // Admin/Owner role assignment
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['rankIds', 'isOwner', 'updatedAt']) && (isSuperOwner() || incoming().isOwner == existing().isOwner))
+          ||
+          // Self profile identity edit (cannot escalate isOwner or rankIds)
+          (isOwner(userId) && incoming().isOwner == existing().isOwner && incoming().rankIds == existing().rankIds
+            && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'username', 'bio', 'avatarUrl', 'socialLinks', 'updatedAt']))
+          ||
+          // Self activity, XP, trophies, lastPostAt sync
+          (isOwner(userId) && incoming().isOwner == existing().isOwner && incoming().rankIds == existing().rankIds
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'xp', 'trophies', 'downloadsCount', 'messagesSentCount',
+              'bestMiniGameScore', 'bestMelonScore', 'savedVideoIds',
+              'downloadedPackIds', 'lastPostAt', 'followingIds', 'updatedAt'
+            ]))
+          ||
+          // Follow / unfollow toggle updating target's followerIds
+          (incoming().diff(existing()).affectedKeys().hasOnly(['followerIds', 'updatedAt']))
+        );
+
+      allow delete: if isSuperOwner() && isValidId(userId);
+    }
+
+    // 3. Trusted Admin RBAC Markers (Super Owner controls)
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSuperOwner() && isValidId(userId) && isValidAdminMarker(incoming()) && incoming().createdAt == request.time;
+      allow update: if isSuperOwner() && isValidId(userId) && isValidAdminMarker(incoming());
+      allow delete: if isSuperOwner() && isValidId(userId);
+    }
+
+    // 4. Rank Definitions
+    match /ranks/{rankId} {
+      allow get: if isSignedIn() && isValidId(rankId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create: if isAdmin() && isValidId(rankId) && isValidRank(incoming());
+      allow update: if isAdmin() && isValidId(rankId) && isValidRank(incoming()) && incoming().id == existing().id;
+      allow delete: if isAdmin() && isValidId(rankId) && existing().isSystem != true;
+    }
+
+    // 5. Real-Time Chat Groups & DMs + Master-Gated Messages Subcollection
+    match /chatGroups/{groupId} {
+      allow get: if isValidId(groupId) && canReadChatGroup(existing());
+      allow list: if isSignedIn() && (existing().type == 'official' || existing().type == 'group' || request.auth.uid in existing().memberIds || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(groupId)
+        && isValidChatGroup(incoming())
+        && incoming().createdBy == request.auth.uid
+        && request.auth.uid in incoming().memberIds
+        && (incoming().type != 'official' || isAdmin())
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(groupId)
+        && isValidChatGroup(incoming())
+        && incoming().id == existing().id
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || (request.auth.uid in existing().memberIds && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'memberIds'])));
+
+      allow delete: if isAdmin() && isValidId(groupId) && existing().type != 'official';
+
+      match /messages/{messageId} {
+        allow get: if isValidId(groupId) && isValidId(messageId)
+          && canReadChatGroup(get(/databases/$(database)/documents/chatGroups/$(groupId)).data);
+        allow list: if isSignedIn()
+          && canReadChatGroup(get(/databases/$(database)/documents/chatGroups/$(groupId)).data);
+
+        allow create: if isVerifiedUser()
+          && isValidId(groupId) && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().roomId == groupId
+          && incoming().uid == request.auth.uid
+          && incoming().createdAt == request.time
+          && canReadChatGroup(get(/databases/$(database)/documents/chatGroups/$(groupId)).data);
+
+        allow update: if isVerifiedUser()
+          && isValidId(groupId) && isValidId(messageId)
+          && isValidChatMessage(incoming())
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && canReadChatGroup(get(/databases/$(database)/documents/chatGroups/$(groupId)).data)
+          && incoming().diff(existing()).affectedKeys().hasOnly(['reactions']);
+
+        allow delete: if isVerifiedUser()
+          && isValidId(groupId) && isValidId(messageId)
+          && (existing().uid == request.auth.uid || isAdmin());
+      }
+    }
+
+    // 6. Posts & Official Announcements
+    match /posts/{postId} {
+      allow get: if isSignedIn() && isValidId(postId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || incoming().diff(existing()).affectedKeys().hasOnly(['likes'])
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(postId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 7. Resource Packs (Zero-Backend: Firebase Storage / Base64 <1MB or Direct Links up to 200MB)
+    match /packs/{packId} {
+      allow get: if isSignedIn() && isValidId(packId) && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(packId)
+        && isValidPack(incoming())
+        && incoming().authorId == request.auth.uid
+        && (incoming().status == 'pending' || isAdmin())
+        && incoming().downloads == 0
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(packId)
+        && isValidPack(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAdmin()
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['downloads']) && incoming().downloads == existing().downloads + 1)
+        );
+
+      allow delete: if isVerifiedUser() && isValidId(packId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 8. YouTube Showcase Videos
+    match /videos/{videoId} {
+      allow get: if isSignedIn() && isValidId(videoId) && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().authorId == request.auth.uid
+        && (incoming().status == 'pending' || isAdmin())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(videoId)
+        && isValidVideo(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // 9. Community Wiki Articles
+    match /wikiArticles/{articleId} {
+      allow get: if isSignedIn() && isValidId(articleId) && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().status == 'approved' || existing().authorId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(articleId)
+        && isValidWiki(incoming())
+        && incoming().authorId == request.auth.uid
+        && (incoming().status == 'pending' || isAdmin())
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(articleId)
+        && isValidWiki(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().createdAt == existing().createdAt;
+
+      allow delete: if isVerifiedUser() && isValidId(articleId) && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 10. Giveaway Spin Wheels (Live sync)
+    match /spinWheels/{wheelId} {
+      allow get: if isSignedIn() && isValidId(wheelId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+
+      allow create: if isVerifiedUser()
+        && isValidId(wheelId)
+        && isValidSpinWheel(incoming())
+        && incoming().isPublic == true
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isAdmin() || incoming().hostUserId == request.auth.uid);
+
+      allow update: if isVerifiedUser()
+        && isValidId(wheelId)
+        && isValidSpinWheel(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || existing().hostUserId == request.auth.uid
+          || (existing().status == 'open' && incoming().diff(existing()).affectedKeys().hasOnly(['entries', 'updatedAt']))
+        );
+
+      allow delete: if isAdmin() && isValidId(wheelId);
+    }
+
+    // 11. Notifications
+    match /notifications/{notifId} {
+      allow get: if isSignedIn() && isValidId(notifId) && (request.auth.uid in existing().recipientUserIds || isAdmin());
+      allow list: if isSignedIn() && (request.auth.uid in existing().recipientUserIds || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().createdAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(notifId)
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'readBy']))
+          || (request.auth.uid in existing().recipientUserIds && incoming().diff(existing()).affectedKeys().hasOnly(['readBy']))
+        );
+
+      allow delete: if isAdmin() && isValidId(notifId);
+    }
+
+    // 12. YouTuber Rank Applications
+    match /youtuberApplications/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidYouTuberApp(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin() && isValidId(appId) && isValidYouTuberApp(incoming()) && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(appId);
+    }
+
+    // 13. Texture Generator Rank Applications
+    match /textureGenApplications/{appId} {
+      allow get: if isSignedIn() && isValidId(appId) && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser()
+        && isValidId(appId)
+        && isValidTextureGenApp(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time;
+
+      allow update: if isAdmin() && isValidId(appId) && isValidTextureGenApp(incoming()) && incoming().userId == existing().userId && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(appId);
+    }
+
+    // 14. Leaderboards (Voxel Dash & Melon Slices)
+    match /leaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create, update: if isVerifiedUser() && isValidId(userId) && isOwner(userId) && isValidLeaderboardEntry(incoming()) && incoming().uid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    match /melonLeaderboard/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create, update: if isVerifiedUser() && isValidId(userId) && isOwner(userId) && isValidLeaderboardEntry(incoming()) && incoming().uid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if isAdmin() && isValidId(userId);
     }
   }
 }

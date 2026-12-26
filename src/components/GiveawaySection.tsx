@@ -29,6 +29,7 @@ import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
 import { MINECRAFT_BACKGROUNDS } from '../lib/backgrounds';
 import { fileToCompressedJpegBase64 } from '../lib/imageResize';
+import { createSpinWheelFirestore, updateSpinWheelDoc } from '../lib/firestoreOnline';
 
 interface GiveawaySectionProps {
   spinWheels: SpinWheelItem[];
@@ -106,7 +107,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
   ranks,
   onSpinWheelsChange,
 }) => {
-  const { studioUser, permissions, authFetch } = useAuth();
+  const { studioUser, permissions } = useAuth();
   const isAdminOrOwner = Boolean(studioUser?.isOwner || permissions.isAdmin);
 
   // Two primary options: Join Spin vs Create Spin
@@ -596,6 +597,7 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
 
   const handleCreateSpinWheel = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!studioUser) return;
     setError(null);
     setNotice(null);
     setBusyAction('create');
@@ -605,30 +607,21 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
         .map((s) => s.trim())
         .filter(Boolean);
 
-      const res = await authFetch('/api/spin-wheels', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: createTitle,
-          packs: createPacks,
-          initialNames: initialNamesList,
-          wheelBackgroundUrl: draftBgUrl.trim() || undefined,
-          wheelBackgroundColor: draftBgColor !== '#090e12' ? draftBgColor : undefined,
-        }),
+      const created = await createSpinWheelFirestore(studioUser, {
+        title: createTitle,
+        packs: createPacks.length > 0 ? createPacks : ['Winner Prize'],
+        initialNames: initialNamesList,
+        wheelBackgroundUrl: draftBgUrl.trim() || undefined,
+        wheelBackgroundColor: draftBgColor !== '#090e12' ? draftBgColor : undefined,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not create spin wheel.');
-        return;
-      }
-
-      const created = data.wheel as SpinWheelItem;
-      const updatedList = data.spinWheels as SpinWheelItem[];
-      onSpinWheelsChange(updatedList);
+      onSpinWheelsChange([created, ...spinWheels.filter((w) => w.id !== created.id)]);
       setSelectedWheelId(created.id);
-      setMode('join'); // Auto-route created wheel into Join Spin!
+      setMode('join');
       setCreateInitialNames('');
       setCustomPackInput('');
       setNotice(`"${created.title}" created! Now live in Join Spin.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create spin wheel.');
     } finally {
       setBusyAction(null);
     }
@@ -648,21 +641,23 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
     setError(null);
     setBusyAction('bg');
     try {
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/background`, {
-        method: 'POST',
-        body: JSON.stringify({
-          wheelBackgroundUrl: editBgUrl.trim() || undefined,
-          wheelBackgroundColor: editBgColor !== '#090e12' ? editBgColor : undefined,
-        }),
+      const nextUrl = editBgUrl.trim();
+      const nextColor = editBgColor !== '#090e12' ? editBgColor : '#090e12';
+      await updateSpinWheelDoc(activeWheel.id, {
+        wheelBackgroundUrl: nextUrl,
+        wheelBackgroundColor: nextColor,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not update wheel background.');
-        return;
-      }
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+      onSpinWheelsChange(
+        spinWheels.map((w) =>
+          w.id === activeWheel.id
+            ? { ...w, wheelBackgroundUrl: nextUrl || undefined, wheelBackgroundColor: nextColor }
+            : w
+        )
+      );
       setBgModalVisible(false);
       setNotice('Spin Wheel background updated!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update wheel background.');
     } finally {
       setBusyAction(null);
     }
@@ -674,36 +669,47 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
     setNotice(null);
     setBusyAction('pause');
     try {
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/pause`, {
-        method: 'POST',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not toggle spin wheel pause.');
-        return;
-      }
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+      const nextStatus = activeWheel.status === 'paused' ? 'open' : 'paused';
+      await updateSpinWheelDoc(activeWheel.id, { status: nextStatus });
+      onSpinWheelsChange(
+        spinWheels.map((w) => (w.id === activeWheel.id ? { ...w, status: nextStatus } : w))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not toggle spin wheel pause.');
     } finally {
       setBusyAction(null);
     }
   };
 
   const handleSpinWheel = async () => {
-    if (!activeWheel || !canControlWheel || isSpinning) return;
+    if (!activeWheel || !canControlWheel || isSpinning || activeWheel.entries.length === 0) return;
     setError(null);
     setNotice(null);
     ensureAudioContext();
     setBusyAction('spin');
     try {
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/spin`, {
-        method: 'POST',
+      const winnerIndex = Math.floor(Math.random() * activeWheel.entries.length);
+      const picked = activeWheel.entries[winnerIndex];
+      const nextSeq = activeWheel.spinSeq + 1;
+      const lastWinner = {
+        username: picked.username,
+        packName: picked.packName,
+        wonAt: new Date().toISOString(),
+      };
+      await updateSpinWheelDoc(activeWheel.id, {
+        winnerIndex,
+        spinSeq: nextSeq,
+        lastWinner,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not spin wheel.');
-        return;
-      }
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+      onSpinWheelsChange(
+        spinWheels.map((w) =>
+          w.id === activeWheel.id
+            ? { ...w, winnerIndex, spinSeq: nextSeq, lastWinner }
+            : w
+        )
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not spin wheel.');
     } finally {
       setBusyAction(null);
     }
@@ -715,17 +721,12 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
     setNotice(null);
     setBusyAction('end');
     try {
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/end`, {
-        method: 'POST',
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not end this spin wheel.');
-        return;
-      }
+      await updateSpinWheelDoc(activeWheel.id, { status: 'closed' });
       rotationRef.current = 0;
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+      onSpinWheelsChange(spinWheels.filter((w) => w.id !== activeWheel.id));
       setNotice(`Ended "${activeWheel.title}".`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not end this spin wheel.');
     } finally {
       setBusyAction(null);
     }
@@ -733,37 +734,40 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
 
   const handleRemoveEntry = async (entryId: string) => {
     if (!activeWheel || !canControlWheel || isSpinning) return;
-    const res = await authFetch(
-      `/api/spin-wheels/${activeWheel.id}/entries/${entryId}`,
-      { method: 'DELETE' }
-    );
-    if (res.ok) {
-      const data = await res.json().catch(() => ({}));
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+    const nextEntries = activeWheel.entries.filter((e) => e.id !== entryId);
+    try {
+      await updateSpinWheelDoc(activeWheel.id, { entries: nextEntries });
+      onSpinWheelsChange(
+        spinWheels.map((w) => (w.id === activeWheel.id ? { ...w, entries: nextEntries } : w))
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not remove entry.');
     }
   };
 
   const handleJoinWheel = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeWheel) return;
+    if (!activeWheel || !studioUser) return;
     setError(null);
     setNotice(null);
     setBusyAction('join');
     try {
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/join`, {
-        method: 'POST',
-        body: JSON.stringify({
-          username: joinUsername,
-          packName: desiredPack,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not join this spin wheel.');
-        return;
-      }
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+      const cleanName = joinUsername.trim() || studioUser.username;
+      const entry = {
+        id: `e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        userId: studioUser.id,
+        username: cleanName.slice(0, 40),
+        packName: desiredPack || activeWheel.packs[0] || 'Winner Prize',
+        createdAt: new Date().toISOString(),
+      };
+      const nextEntries = [...activeWheel.entries.filter((x) => x.userId !== studioUser.id), entry].slice(0, 200);
+      await updateSpinWheelDoc(activeWheel.id, { entries: nextEntries });
+      onSpinWheelsChange(
+        spinWheels.map((w) => (w.id === activeWheel.id ? { ...w, entries: nextEntries } : w))
+      );
       setNotice(`Joined "${activeWheel.title}"!`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not join this spin wheel.');
     } finally {
       setBusyAction(null);
     }
@@ -778,34 +782,50 @@ export const GiveawaySection: React.FC<GiveawaySectionProps> = ({
     try {
       const resolvedPrize =
         adminCustomPrize.trim() || adminPackName || activeWheel.packs[0] || 'Winner Prize';
+      const nowIso = new Date().toISOString();
+      const added =
+        adminAddMode === 'member'
+          ? (() => {
+              const target = members.find((m) => m.id === adminTargetUserId);
+              if (!target) return [];
+              return [
+                {
+                  id: `e-${Date.now()}-m`,
+                  userId: target.id,
+                  username: target.username.slice(0, 40),
+                  packName: resolvedPrize,
+                  addedByAdmin: true,
+                  createdAt: nowIso,
+                },
+              ];
+            })()
+          : adminCustomUsername
+              .split(/[\n,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((nm, idx) => ({
+                id: `e-${Date.now()}-${idx}`,
+                username: nm.slice(0, 40),
+                packName: resolvedPrize,
+                addedByAdmin: true,
+                createdAt: nowIso,
+              }));
 
-      let payload: Record<string, unknown>;
-      if (adminAddMode === 'member') {
-        payload = { targetUserId: adminTargetUserId, packName: resolvedPrize };
-      } else {
-        const names = adminCustomUsername
-          .split(/[\n,]+/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-        payload =
-          names.length > 1
-            ? { usernames: names, packName: resolvedPrize }
-            : { username: names[0] || adminCustomUsername.trim(), packName: resolvedPrize };
-      }
-
-      const res = await authFetch(`/api/spin-wheels/${activeWheel.id}/add-entry`, {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not add name to wheel.');
+      if (added.length === 0) {
+        setError('Please enter or select at least one valid player name.');
         return;
       }
-      onSpinWheelsChange(data.spinWheels as SpinWheelItem[]);
+
+      const nextEntries = [...activeWheel.entries, ...added].slice(0, 200);
+      await updateSpinWheelDoc(activeWheel.id, { entries: nextEntries });
+      onSpinWheelsChange(
+        spinWheels.map((w) => (w.id === activeWheel.id ? { ...w, entries: nextEntries } : w))
+      );
       setAdminCustomUsername('');
       setAdminTargetUserId('');
       setNotice('Added to the Spin Wheel!');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not add name to wheel.');
     } finally {
       setBusyAction(null);
     }

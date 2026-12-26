@@ -133,6 +133,23 @@ import {
   getSavedBackgroundId,
   saveAutoCycle,
 } from './lib/backgrounds';
+import {
+  markAllNotificationsReadFirestore,
+  markNotificationReadFirestore,
+  subscribeChatGroups,
+  subscribeLeaderboard,
+  subscribeMembers,
+  subscribeNotifications,
+  subscribePacks,
+  subscribePosts,
+  subscribeRanks,
+  subscribeRoomMessages,
+  subscribeSpinWheels,
+  subscribeTextureGenApps,
+  subscribeVideos,
+  subscribeWikiArticles,
+  subscribeYouTuberApps,
+} from './lib/firestoreOnline';
 
 function playNotificationChime() {
   try {
@@ -681,6 +698,8 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
     };
   });
   const [requestedChatRoomId, setRequestedChatRoomId] = useState<string | null>(null);
+  const [activeChatRoomId, setActiveChatRoomId] = useState<string>('official-zayro-lounge');
+  const activeChatRoomIdRef = useRef<string>('official-zayro-lounge');
   const [liveNotifToast, setLiveNotifToast] = useState<StudioNotification | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [inspectedPlayerId, setInspectedPlayerId] = useState<string | null>(null);
@@ -692,7 +711,6 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
   } | null>(null);
   const latestEditorCanvasRef = useRef<string | null>(null);
   const activeTabRef = useRef<NavTab>(activeTab);
-  const activeChatRoomIdRef = useRef<string>('official-zayro-lounge');
   const dismissedLiveChatIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
@@ -806,364 +824,89 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
   const [wsConnected, setWsConnected] = useState(false);
   const [loading, setLoading] = useState(false);
 
-  const fetchBootstrap = useCallback(async () => {
-    if (!token || isOfflineMode || token === 'offline-local-mode') return;
-    setLoading(true);
-    try {
-      const res = await authFetch('/api/bootstrap');
-      if (res.ok) {
-        const data = (await res.json()) as {
-          user: StudioUserPublic;
-          members: StudioUserPublic[];
-          ranks: RankDefinition[];
-          posts: CommunityPost[];
-          chatGroups: ChatGroup[];
-          messages: ChatMessage[];
-          packs: ResourcePack[];
-          videos: StudioVideo[];
-          leaderboard: LeaderboardEntry[];
-          melonLeaderboard?: LeaderboardEntry[];
-          notifications: StudioNotification[];
-          giveaway?: GiveawayState;
-          spinWheels?: SpinWheelItem[];
-          wikiArticles?: WikiArticle[];
-          youtuberApplications?: YouTuberApplication[];
-          textureGenApplications?: TextureGenApplication[];
-          meetingRooms?: MeetingRoom[];
-          meetingParticipants?: Record<string, MeetingParticipant[]>;
-          liveStreams?: LiveStreamItem[];
-          customGames?: CustomGameEntry[];
-          removedGameIds?: string[];
-          socialItems?: SocialMediaItem[];
-          savedAnimations?: SavedAnimationProject[];
-        };
-        setStudioUser(data.user);
-        setMembers(data.members);
-        setRanks(data.ranks);
-        setPosts(data.posts);
-        setChatGroups(data.chatGroups);
-        setMessages(data.messages);
-        setPacks(data.packs);
-        setVideos(data.videos);
-        setLeaderboard(data.leaderboard);
-        setMelonLeaderboard(data.melonLeaderboard ?? []);
-        setNotifications(data.notifications ?? []);
-        if (data.giveaway) setGiveaway(data.giveaway);
-        setSpinWheels(data.spinWheels ?? []);
-        setWikiArticles(data.wikiArticles ?? []);
-        setYoutuberApplications(data.youtuberApplications ?? []);
-        setTextureGenApplications(data.textureGenApplications ?? []);
-        setMeetingRooms(data.meetingRooms ?? []);
-        setMeetingParticipants(data.meetingParticipants ?? {});
-        setLiveStreams(data.liveStreams ?? []);
-        setCustomGames(data.customGames ?? []);
-        setRemovedGameIds(data.removedGameIds ?? []);
-        setSocialItems(data.socialItems ?? []);
-        setSavedAnimations(data.savedAnimations ?? []);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, [token, isOfflineMode, authFetch, setStudioUser, setRanks]);
-
+  // Real-time Firestore serverless subscriptions (zero WebSockets / zero Node backend needed!)
   useEffect(() => {
     if (isOfflineMode) {
       setWikiArticles((prev) => (prev.length > 0 ? prev : OFFLINE_STARTER_WIKI));
+      setWsConnected(false);
       return;
     }
-    if (token && token !== 'offline-local-mode' && studioUser) {
-      void fetchBootstrap();
+    if (!token || token === 'offline-local-mode' || !studioUser) {
+      setWsConnected(false);
+      return;
     }
-  }, [isOfflineMode, token, studioUser?.id, fetchBootstrap]);
 
-  useEffect(() => {
-    if (isOfflineMode || !token || token === 'offline-local-mode' || !studioUser) return;
-    let ws: WebSocket | null = null;
-    let reconnectTimer: number | null = null;
-    let closedByCleanup = false;
+    const uid = studioUser.id;
+    const isAdmin = Boolean(studioUser.isOwner || permissions.isAdmin || permissions.canApprove);
+    setLoading(true);
+    setWsConnected(true);
 
-    const connect = () => {
-      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const wsUrl = `${protocol}//${window.location.host}/ws`;
-      ws = new WebSocket(wsUrl);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        setWsConnected(true);
-        ws?.send(JSON.stringify({ event: 'auth', token }));
-      };
-
-      ws.onmessage = (event) => {
-        try {
-          const parsed = JSON.parse(event.data as string) as {
-            event: string;
-            payload: unknown;
-          };
-
-          for (const sub of wsSubscribersRef.current) {
-            sub(parsed.event, parsed.payload);
-          }
-
-          if (parsed.event === 'ws:identity') {
-            const { socketId } = parsed.payload as { socketId: string };
-            setSelfSocketId(socketId);
-          } else if (parsed.event === 'meet:state') {
-            setMeetingParticipants(
-              (parsed.payload as Record<string, MeetingParticipant[]>) ?? {}
-            );
-          } else if (parsed.event === 'meeting:created') {
-            const rm = parsed.payload as MeetingRoom;
-            setMeetingRooms((prev) => (prev.some((r) => r.id === rm.id) ? prev : [rm, ...prev]));
-          } else if (parsed.event === 'meeting:deleted') {
-            const deletedId = parsed.payload as string;
-            setMeetingRooms((prev) => prev.filter((r) => r.id !== deletedId));
-          } else if (parsed.event === 'call:incoming') {
-            const invite = parsed.payload as CallInvite;
-            if (invite.callerId !== studioUser.id) {
-              playNotificationChime();
-              setIncomingCall(invite);
+    const unsubs = [
+      subscribeMembers((list) => {
+        setMembers(list);
+        setOnlineCount(Math.max(1, list.length));
+        const me = list.find((x) => x.id === uid);
+        if (me) {
+          setStudioUser((prev) => {
+            if (!prev) return me;
+            if (
+              prev.xp === me.xp &&
+              prev.name === me.name &&
+              prev.bio === me.bio &&
+              prev.avatarUrl === me.avatarUrl &&
+              prev.isOwner === me.isOwner &&
+              prev.rankIds.join(',') === me.rankIds.join(',') &&
+              (prev.followerIds?.length ?? 0) === (me.followerIds?.length ?? 0) &&
+              (prev.followingIds?.length ?? 0) === (me.followingIds?.length ?? 0)
+            ) {
+              return prev;
             }
-          } else if (parsed.event === 'presence:count') {
-            setOnlineCount(Number(parsed.payload) || 1);
-          } else if (parsed.event === 'member:joined') {
-            const m = parsed.payload as StudioUserPublic;
-            setMembers((prev) => (prev.some((x) => x.id === m.id) ? prev : [...prev, m]));
-          } else if (parsed.event === 'member:updated') {
-            const m = parsed.payload as StudioUserPublic;
-            setMembers((prev) => prev.map((x) => (x.id === m.id ? m : x)));
-            if (m.id === studioUser.id) setStudioUser(m);
-          } else if (parsed.event === 'members:synced') {
-            const list = parsed.payload as StudioUserPublic[];
-            setMembers(list);
-            const me = list.find((x) => x.id === studioUser.id);
-            if (me) setStudioUser(me);
-          } else if (parsed.event === 'ranks:updated') {
-            setRanks(parsed.payload as RankDefinition[]);
-          } else if (parsed.event === 'post:created') {
-            const post = parsed.payload as CommunityPost;
-            setPosts((prev) => (prev.some((p) => p.id === post.id) ? prev : [post, ...prev]));
-          } else if (parsed.event === 'post:updated') {
-            const post = parsed.payload as CommunityPost;
-            setPosts((prev) => prev.map((p) => (p.id === post.id ? post : p)));
-          } else if (parsed.event === 'post:deleted') {
-            const id = parsed.payload as string;
-            setPosts((prev) => prev.filter((p) => p.id !== id));
-          } else if (parsed.event === 'chat:groupCreated') {
-            const grp = parsed.payload as ChatGroup;
-            setChatGroups((prev) => (prev.some((g) => g.id === grp.id) ? prev : [...prev, grp]));
-          } else if (parsed.event === 'chat:groupUpdated') {
-            const grp = parsed.payload as ChatGroup;
-            setChatGroups((prev) => prev.map((g) => (g.id === grp.id ? grp : g)));
-          } else if (parsed.event === 'chat:message') {
-            const msg = parsed.payload as ChatMessage;
-            setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
-          } else if (parsed.event === 'chat:reaction') {
-            const { messageId, reactions } = parsed.payload as {
-              messageId: string;
-              reactions: ChatReactionMap;
-            };
-            setMessages((prev) =>
-              prev.map((m) => (m.id === messageId ? { ...m, reactions } : m))
-            );
-          } else if (parsed.event === 'pack:created' || parsed.event === 'pack:moderated') {
-            const pk = parsed.payload as ResourcePack;
-            setPacks((prev) =>
-              prev.some((p) => p.id === pk.id)
-                ? prev.map((p) => (p.id === pk.id ? pk : p))
-                : [pk, ...prev]
-            );
-          } else if (parsed.event === 'pack:downloaded') {
-            const { id, downloads } = parsed.payload as { id: string; downloads: number };
-            setPacks((prev) => prev.map((p) => (p.id === id ? { ...p, downloads } : p)));
-          } else if (parsed.event === 'pack:deleted') {
-            const deletedId = parsed.payload as string;
-            setPacks((prev) => prev.filter((p) => p.id !== deletedId));
-          } else if (parsed.event === 'video:created' || parsed.event === 'video:moderated') {
-            const vid = parsed.payload as StudioVideo;
-            setVideos((prev) =>
-              prev.some((v) => v.id === vid.id)
-                ? prev.map((v) => (v.id === vid.id ? vid : v))
-                : [vid, ...prev]
-            );
-          } else if (parsed.event === 'admin:pendingUpdated') {
-            const { kind, item } = parsed.payload as {
-              kind: 'pack' | 'video' | 'wiki' | 'youtuber' | 'texture-gen';
-              item:
-                | ResourcePack
-                | StudioVideo
-                | WikiArticle
-                | YouTuberApplication
-                | TextureGenApplication;
-            };
-            if (kind === 'pack') {
-              const pk = item as ResourcePack;
-              setPacks((prev) => (prev.some((p) => p.id === pk.id) ? prev : [pk, ...prev]));
-            } else if (kind === 'video') {
-              const vid = item as StudioVideo;
-              setVideos((prev) => (prev.some((v) => v.id === vid.id) ? prev : [vid, ...prev]));
-            } else if (kind === 'wiki') {
-              const wiki = item as WikiArticle;
-              setWikiArticles((prev) =>
-                prev.some((w) => w.id === wiki.id) ? prev : [wiki, ...prev]
-              );
-            } else if (kind === 'texture-gen') {
-              const texApp = item as TextureGenApplication;
-              setTextureGenApplications((prev) =>
-                prev.some((a) => a.id === texApp.id) ? prev : [texApp, ...prev]
-              );
-            } else {
-              const ytApp = item as YouTuberApplication;
-              setYoutuberApplications((prev) =>
-                prev.some((a) => a.id === ytApp.id) ? prev : [ytApp, ...prev]
-              );
-            }
-          } else if (parsed.event === 'youtuber:moderated') {
-            const ytApp = parsed.payload as YouTuberApplication;
-            setYoutuberApplications((prev) =>
-              prev.some((a) => a.id === ytApp.id)
-                ? prev.map((a) => (a.id === ytApp.id ? ytApp : a))
-                : [ytApp, ...prev]
-            );
-          } else if (parsed.event === 'textureGen:moderated') {
-            const texApp = parsed.payload as TextureGenApplication;
-            setTextureGenApplications((prev) =>
-              prev.some((a) => a.id === texApp.id)
-                ? prev.map((a) => (a.id === texApp.id ? texApp : a))
-                : [texApp, ...prev]
-            );
-          } else if (parsed.event === 'giveaway:updated' || parsed.event === 'giveaway:spun') {
-            setGiveaway(parsed.payload as GiveawayState);
-          } else if (parsed.event === 'spinWheels:updated') {
-            setSpinWheels(parsed.payload as SpinWheelItem[]);
-          } else if (parsed.event === 'spinWheels:spun') {
-            const payload = parsed.payload as { wheelId: string; spinWheels: SpinWheelItem[] };
-            if (Array.isArray(payload.spinWheels)) setSpinWheels(payload.spinWheels);
-          } else if (parsed.event === 'wiki:created' || parsed.event === 'wiki:moderated') {
-            const wiki = parsed.payload as WikiArticle;
-            setWikiArticles((prev) =>
-              prev.some((w) => w.id === wiki.id)
-                ? prev.map((w) => (w.id === wiki.id ? wiki : w))
-                : [wiki, ...prev]
-            );
-          } else if (parsed.event === 'wiki:deleted') {
-            const deletedId = parsed.payload as string;
-            setWikiArticles((prev) => prev.filter((w) => w.id !== deletedId));
-          } else if (parsed.event === 'notification:created') {
-            const notif = parsed.payload as StudioNotification;
-            if (notif.senderUserId === studioUser.id) return;
-            setNotifications((prev) =>
-              prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev]
-            );
-            const alreadyViewingRoom =
-              notif.type === 'chat_message' &&
-              activeTabRef.current === 'chat' &&
-              activeChatRoomIdRef.current === notif.roomId &&
-              !document.hidden;
-
-            if (!alreadyViewingRoom) {
-              playNotificationChime();
-              setLiveNotifToast(notif);
-              if (
-                typeof window !== 'undefined' &&
-                'Notification' in window &&
-                window.Notification.permission === 'granted' &&
-                document.hidden
-              ) {
-                try {
-                  new window.Notification(notif.title, {
-                    body: notif.message,
-                    tag: notif.id,
-                  });
-                } catch {
-                  // ignore browser notification failure
-                }
-              }
-            }
-          } else if (parsed.event === 'notification:updated') {
-            const notif = parsed.payload as StudioNotification;
-            setNotifications((prev) => prev.map((n) => (n.id === notif.id ? notif : n)));
-          } else if (parsed.event === 'leaderboard:updated') {
-            setLeaderboard(parsed.payload as LeaderboardEntry[]);
-          } else if (parsed.event === 'melonLeaderboard:updated') {
-            setMelonLeaderboard(parsed.payload as LeaderboardEntry[]);
-          } else if (parsed.event === 'social:updated') {
-            setSocialItems(parsed.payload as SocialMediaItem[]);
-          } else if (parsed.event === 'live:started' || parsed.event === 'live:updated') {
-            const st = parsed.payload as LiveStreamItem;
-            setLiveStreams((prev) =>
-              prev.some((s) => s.id === st.id)
-                ? prev.map((s) => (s.id === st.id ? st : s))
-                : [st, ...prev]
-            );
-          } else if (parsed.event === 'live:ended') {
-            const st = parsed.payload as LiveStreamItem;
-            setLiveStreams((prev) =>
-              prev.some((s) => s.id === st.id)
-                ? prev.map((s) => (s.id === st.id ? st : s))
-                : [st, ...prev]
-            );
-            window.setTimeout(() => {
-              setLiveStreams((prev) => prev.filter((s) => s.id !== st.id));
-            }, 5200);
-          } else if (parsed.event === 'live:removed') {
-            const removedId = parsed.payload as string;
-            setLiveStreams((prev) => prev.filter((s) => s.id !== removedId));
-          } else if (parsed.event === 'live:viewerCount') {
-            const { streamId, viewerCount } = parsed.payload as {
-              streamId: string;
-              viewerCount: number;
-            };
-            setLiveStreams((prev) =>
-              prev.map((s) => (s.id === streamId ? { ...s, viewerCount } : s))
-            );
-          } else if (parsed.event === 'live:comment') {
-            const { streamId, comment } = parsed.payload as {
-              streamId: string;
-              comment: LiveComment;
-            };
-            setLiveStreams((prev) =>
-              prev.map((s) => {
-                if (s.id !== streamId) return s;
-                if (s.comments.some((c) => c.id === comment.id)) return s;
-                return { ...s, comments: [...s.comments, comment] };
-              })
-            );
-          } else if (parsed.event === 'games:updated') {
-            const payload = parsed.payload as {
-              customGames?: CustomGameEntry[];
-              removedGameIds?: string[];
-            };
-            if (Array.isArray(payload.customGames)) setCustomGames(payload.customGames);
-            if (Array.isArray(payload.removedGameIds)) setRemovedGameIds(payload.removedGameIds);
-          }
-        } catch {
-          // ignore malformed ws message
+            return me;
+          });
         }
-      };
+        setLoading(false);
+      }),
+      subscribeRanks((list) => setRanks(list)),
+      subscribeChatGroups(uid, (list) => setChatGroups(list)),
+      subscribePosts((list) => setPosts(list)),
+      subscribePacks(uid, isAdmin, (list) => setPacks(list)),
+      subscribeVideos(uid, isAdmin, (list) => setVideos(list)),
+      subscribeWikiArticles(uid, isAdmin, (list) => setWikiArticles(list)),
+      subscribeSpinWheels((list) => setSpinWheels(list)),
+      subscribeNotifications(uid, isAdmin, (list) => setNotifications(list)),
+      subscribeYouTuberApps(uid, isAdmin, (list) => setYoutuberApplications(list)),
+      subscribeTextureGenApps(uid, isAdmin, (list) => setTextureGenApplications(list)),
+      subscribeLeaderboard('leaderboard', (list) => setLeaderboard(list)),
+      subscribeLeaderboard('melonLeaderboard', (list) => setMelonLeaderboard(list)),
+    ];
 
-      ws.onclose = () => {
-        if (wsRef.current === ws) {
-          wsRef.current = null;
-        }
-        setWsConnected(false);
-        setSelfSocketId(null);
-        if (!closedByCleanup) {
-          reconnectTimer = window.setTimeout(connect, 2500);
-        }
-      };
-    };
-
-    connect();
+    const readyTimer = window.setTimeout(() => setLoading(false), 1200);
 
     return () => {
-      closedByCleanup = true;
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-      if (wsRef.current === ws) {
-        wsRef.current = null;
+      window.clearTimeout(readyTimer);
+      setWsConnected(false);
+      for (const u of unsubs) {
+        try {
+          u();
+        } catch {
+          // ignore unsubscribe error
+        }
       }
-      ws?.close();
     };
-  }, [isOfflineMode, token, studioUser?.id, setRanks, setStudioUser]);
+  }, [isOfflineMode, token, studioUser?.id, studioUser?.isOwner, permissions.isAdmin, permissions.canApprove, setRanks, setStudioUser]);
+
+  // Live messages listener for the currently open chat room
+  useEffect(() => {
+    if (isOfflineMode || !token || token === 'offline-local-mode' || !studioUser) return;
+    const targetRoom = activeChatRoomId || 'official-zayro-lounge';
+    const unsub = subscribeRoomMessages(targetRoom, (roomMsgs) => {
+      setMessages((prev) => {
+        const others = prev.filter((m) => m.roomId !== targetRoom);
+        return [...others, ...roomMsgs];
+      });
+    });
+    return () => unsub();
+  }, [isOfflineMode, token, studioUser?.id, activeChatRoomId]);
 
   if (connectionMode === 'choose') {
     return (
@@ -1210,12 +953,13 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
   ).length;
 
   const handleMarkAllRead = async () => {
+    const snapshot = notifications;
     setNotifications((prev) =>
       prev.map((n) =>
         n.readBy.includes(studioUser.id) ? n : { ...n, readBy: [...n.readBy, studioUser.id] }
       )
     );
-    await authFetch('/api/notifications/read-all', { method: 'POST' });
+    await markAllNotificationsReadFirestore(snapshot, studioUser.id);
   };
 
   const handleOpenChatRoom = (roomId: string, notifId: string) => {
@@ -1226,11 +970,12 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
           : n
       )
     );
-    void authFetch(`/api/notifications/${encodeURIComponent(notifId)}/read`, { method: 'POST' });
+    void markNotificationReadFirestore(notifId, studioUser.id).catch(() => {});
     setPortalMode('bloxd');
     setActiveTab('chat');
     setExpandedCategories((prev) => ({ ...prev, community: true }));
     setRequestedChatRoomId(roomId);
+    setActiveChatRoomId(roomId);
     setNotificationsOpen(false);
     setLiveNotifToast(null);
   };
@@ -1241,25 +986,29 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
   );
 
   const handleStartChatCall = async (chatRoomId: string, mode: 'audio' | 'video') => {
-    const res = await authFetch('/api/meetings/ring', {
-      method: 'POST',
-      body: JSON.stringify({ chatRoomId, mode }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { room: MeetingRoom };
-      setMeetingRooms((prev) =>
-        prev.some((r) => r.id === data.room.id)
-          ? prev.map((r) => (r.id === data.room.id ? data.room : r))
-          : [data.room, ...prev]
-      );
-      setPendingJoinRequest({
-        roomId: data.room.id,
-        mode,
-        nonce: Date.now(),
+    try {
+      const res = await authFetch('/api/meetings/ring', {
+        method: 'POST',
+        body: JSON.stringify({ chatRoomId, mode }),
       });
-      setPortalMode('bloxd');
-      setExpandedCategories((prev) => ({ ...prev, community: true }));
-      setActiveTab('meetings');
+      if (res.ok) {
+        const data = (await res.json()) as { room: MeetingRoom };
+        setMeetingRooms((prev) =>
+          prev.some((r) => r.id === data.room.id)
+            ? prev.map((r) => (r.id === data.room.id ? data.room : r))
+            : [data.room, ...prev]
+        );
+        setPendingJoinRequest({
+          roomId: data.room.id,
+          mode,
+          nonce: Date.now(),
+        });
+        setPortalMode('bloxd');
+        setExpandedCategories((prev) => ({ ...prev, community: true }));
+        setActiveTab('meetings');
+      }
+    } catch {
+      // Static Vercel deployment runs without WebRTC signaling server
     }
   };
 
@@ -2193,6 +1942,7 @@ const StudioShell: React.FC<StudioShellProps> = ({ onLaunchSpecialStandalone }) 
                   requestedRoomId={requestedChatRoomId}
                   onActiveRoomChange={(roomId) => {
                     activeChatRoomIdRef.current = roomId;
+                    setActiveChatRoomId(roomId);
                   }}
                   onGroupCreated={(grp) =>
                     setChatGroups((prev) =>

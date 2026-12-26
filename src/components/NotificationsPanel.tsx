@@ -9,6 +9,7 @@ import {
   YouTuberApplication,
 } from '../types';
 import { useAuth } from '../context/AuthContext';
+import { moderateItemFirestore } from '../lib/firestoreOnline';
 
 interface NotificationsPanelProps {
   open: boolean;
@@ -37,7 +38,7 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
   onOpenChatRoom,
   onDecisionDone,
 }) => {
-  const { studioUser, permissions, authFetch } = useAuth();
+  const { studioUser, permissions } = useAuth();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [browserPerm, setBrowserPerm] = useState<NotificationPermission>(
     typeof window !== 'undefined' && 'Notification' in window
@@ -73,28 +74,18 @@ export const NotificationsPanel: React.FC<NotificationsPanelProps> = ({
       return;
     setBusyId(notif.id);
     try {
-      const res = await authFetch('/api/admin/approvals', {
-        method: 'POST',
-        body: JSON.stringify({
-          kind: notif.targetKind,
-          id: notif.targetId,
-          decision,
-        }),
-      });
-      if (res.ok) {
-        const updated = await res.json().catch(() => ({}));
-        onDecisionDone(
-          notif.targetKind,
-          updated as
-            | ResourcePack
-            | StudioVideo
-            | WikiArticle
-            | YouTuberApplication
-            | TextureGenApplication,
-          notif.id,
-          decision
-        );
-      }
+      const updated = await moderateItemFirestore(notif.targetKind, notif.targetId, decision);
+      onDecisionDone(
+        notif.targetKind,
+        updated as unknown as
+          | ResourcePack
+          | StudioVideo
+          | WikiArticle
+          | YouTuberApplication
+          | TextureGenApplication,
+        notif.id,
+        decision
+      );
     } finally {
       setBusyId(null);
     }

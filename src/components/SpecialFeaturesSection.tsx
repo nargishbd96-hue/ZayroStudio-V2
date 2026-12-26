@@ -9,6 +9,7 @@ import { VoxelAnimationStudio } from './animator/VoxelAnimationStudio';
 import { AiVideoAnimatorStudio } from './animator/AiVideoAnimatorStudio';
 import { ImageTo3DConverter } from './ImageTo3DConverter';
 import { SkinConverterStudio } from './SkinConverterStudio';
+import { applyTextureGenFirestore } from '../lib/firestoreOnline';
 
 export type SpecialFeatureMode = 'texture-gen' | 'animator' | 'ai-animator' | '2d-to-3d' | 'skin-converter';
 
@@ -31,7 +32,7 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
   initialMode = 'texture-gen',
   onOpenStandalone,
 }) => {
-  const { studioUser, authFetch } = useAuth();
+  const { studioUser } = useAuth();
   const [featureMode, setFeatureMode] = useState<SpecialFeatureMode>(initialMode);
 
   useEffect(() => {
@@ -71,32 +72,25 @@ export const SpecialFeaturesSection: React.FC<SpecialFeaturesSectionProps> = ({
 
   const handleApplyTexGen = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!studioUser) return;
     setTexGenError(null);
     setTexGenNotice(null);
     setApplyingTexGen(true);
     try {
-      const res = await authFetch('/api/ranks/texture-gen-apply', {
-        method: 'POST',
-        body: JSON.stringify({
-          bloxdUsername: bloxdUsername.trim(),
-          gemsAmount: Number(gemsAmount),
-          proofImageUrl: proofImageUrl || undefined,
-          note: applyNote.trim() || undefined,
-        }),
+      const created = await applyTextureGenFirestore(studioUser, {
+        bloxdUsername: bloxdUsername.trim(),
+        gemsAmount: Number(gemsAmount),
+        proofImageUrl: proofImageUrl || undefined,
+        note: applyNote.trim() || undefined,
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string } & Partial<TextureGenApplication>;
-      if (!res.ok) {
-        setTexGenError(data.error || 'Could not submit Texture Generator rank request.');
-        return;
-      }
-      onTextureGenApplied(data as TextureGenApplication);
+      onTextureGenApplied(created);
       setBloxdUsername('');
       setProofImageUrl('');
       setProofFileName('');
       setApplyNote('');
       setTexGenNotice('Request sent to ZayroBangladeshYT for Gems verification!');
-    } catch {
-      setTexGenError('Network error while submitting application.');
+    } catch (err) {
+      setTexGenError(err instanceof Error ? err.message : 'Could not submit Texture Generator rank request.');
     } finally {
       setApplyingTexGen(false);
     }

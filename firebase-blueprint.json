@@ -2,104 +2,357 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private user profile memory storing identity, avatar, bio, unlocked trophies, XP, saved videos, downloaded packs, and personal best mini-game score.",
+      "description": "Private owner-only user profile storing email (PII) and Firebase UID.",
       "type": "object",
       "properties": {
-        "uid": {
-          "type": "string",
-          "description": "Firebase Auth UID matching the document ID.",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "username": {
-          "type": "string",
-          "description": "Player display handle in Zayro Studio.",
-          "minLength": 2,
-          "maxLength": 32
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "description": "Verified account email address (PII, owner-only access).",
-          "minLength": 3,
-          "maxLength": 120
-        },
-        "bio": {
-          "type": "string",
-          "description": "Short player bio shown in the profile card.",
-          "minLength": 0,
-          "maxLength": 280
-        },
-        "avatarUrl": {
-          "type": "string",
-          "description": "Profile picture URL or studio avatar path.",
-          "minLength": 0,
-          "maxLength": 300
-        },
-        "trophies": {
-          "type": "array",
-          "description": "Unlocked achievement trophy titles (bounded list up to 20)."
-        },
-        "xp": {
-          "type": "number",
-          "description": "Total profile XP earned from studio activities."
-        },
-        "downloadsCount": {
-          "type": "number",
-          "description": "Count of packs downloaded by the player."
-        },
-        "messagesSentCount": {
-          "type": "number",
-          "description": "Count of community chat messages sent by the player."
-        },
-        "bestMiniGameScore": {
-          "type": "number",
-          "description": "Personal high score in Zayro's Voxel Dash mini-game."
-        },
-        "savedVideoIds": {
-          "type": "array",
-          "description": "Saved ZayroYT video IDs (bounded list up to 50)."
-        },
-        "downloadedPackIds": {
-          "type": "array",
-          "description": "IDs of packs downloaded by the player (bounded list up to 100)."
-        },
-        "joinDate": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp when the profile was first created (immutable)."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp of the latest profile update."
-        }
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 120 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "trophies": { "type": "array" },
+        "xp": { "type": "number" },
+        "downloadsCount": { "type": "number" },
+        "messagesSentCount": { "type": "number" },
+        "bestMiniGameScore": { "type": "number" },
+        "savedVideoIds": { "type": "array" },
+        "downloadedPackIds": { "type": "array" },
+        "joinDate": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": [
-        "uid",
-        "username",
-        "email",
-        "bio",
-        "avatarUrl",
-        "trophies",
-        "xp",
-        "downloadsCount",
-        "messagesSentCount",
-        "bestMiniGameScore",
-        "savedVideoIds",
-        "downloadedPackIds",
-        "joinDate",
-        "updatedAt"
-      ]
+      "required": ["uid", "username", "email", "bio", "avatarUrl", "trophies", "xp", "downloadsCount", "messagesSentCount", "bestMiniGameScore", "savedVideoIds", "downloadedPackIds", "joinDate", "updatedAt"]
+    },
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Public non-PII community member profile (no email stored).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "bio": { "type": "string", "minLength": 0, "maxLength": 280 },
+        "avatarUrl": { "type": "string", "minLength": 0, "maxLength": 180000 },
+        "isOwner": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "rankIds": { "type": "array" },
+        "xp": { "type": "number" },
+        "trophies": { "type": "array" },
+        "downloadsCount": { "type": "number" },
+        "messagesSentCount": { "type": "number" },
+        "bestMiniGameScore": { "type": "number" },
+        "bestMelonScore": { "type": "number" },
+        "savedVideoIds": { "type": "array" },
+        "downloadedPackIds": { "type": "array" },
+        "followerIds": { "type": "array" },
+        "followingIds": { "type": "array" },
+        "socialLinks": { "type": "object" },
+        "lastPostAt": { "type": "string", "maxLength": 64 },
+        "joinDate": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "username", "bio", "avatarUrl", "isOwner", "isPublic", "rankIds", "xp", "trophies", "downloadsCount", "messagesSentCount", "bestMiniGameScore", "bestMelonScore", "savedVideoIds", "downloadedPackIds", "followerIds", "followingIds", "joinDate", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted RBAC marker document granting Admin access.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "grantedBy", "createdAt"]
+    },
+    "RankDefinition": {
+      "title": "RankDefinition",
+      "description": "Custom or system role badge definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "color": { "type": "string", "enum": ["cyan", "violet", "amber", "emerald", "rose"] },
+        "iconUrl": { "type": "string", "maxLength": 180000 },
+        "description": { "type": "string", "maxLength": 200 },
+        "isSystem": { "type": "boolean" },
+        "isPublic": { "type": "boolean" },
+        "permissions": { "type": "object" }
+      },
+      "required": ["id", "name", "color", "isPublic", "permissions"]
+    },
+    "ChatGroup": {
+      "title": "ChatGroup",
+      "description": "Official lounge, custom group chat, or 1-to-1 DM room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "description": { "type": "string", "maxLength": 200 },
+        "type": { "type": "string", "enum": ["official", "group", "dm"] },
+        "isOfficial": { "type": "boolean" },
+        "memberIds": { "type": "array" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "type", "memberIds", "createdBy", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time message inside a chat group or DM room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "avatarUrl": { "type": "string", "maxLength": 180000 },
+        "text": { "type": "string", "maxLength": 600 },
+        "imageUrl": { "type": "string", "maxLength": 400000 },
+        "reactions": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "roomId", "uid", "name", "username", "avatarUrl", "text", "reactions", "createdAt"]
+    },
+    "CommunityPost": {
+      "title": "CommunityPost",
+      "description": "Official announcement or community feed post.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "authorAvatarUrl": { "type": "string", "maxLength": 180000 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "imageUrl": { "type": "string", "maxLength": 400000 },
+        "videoUrl": { "type": "string", "maxLength": 500 },
+        "videoFileName": { "type": "string", "maxLength": 120 },
+        "likes": { "type": "array" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "authorId", "authorName", "authorUsername", "authorAvatarUrl", "text", "likes", "isPublic", "createdAt"]
+    },
+    "ResourcePack": {
+      "title": "ResourcePack",
+      "description": "Shared Texture Pack, Schematic, or Mod with Firebase Storage/Base64 (<1MB) or direct external link.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["Texture Pack", "Schematic", "Mod"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 320 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "author": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "thumbnailUrl": { "type": "string", "maxLength": 250000 },
+        "downloadUrl": { "type": "string", "maxLength": 600 },
+        "hasFile": { "type": "boolean" },
+        "fileName": { "type": "string", "maxLength": 140 },
+        "fileSize": { "type": "number" },
+        "fileDataUrl": { "type": "string", "maxLength": 900000 },
+        "codeSnippet": { "type": "string", "maxLength": 300 },
+        "downloads": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "description", "authorId", "author", "thumbnailUrl", "downloadUrl", "downloads", "status", "createdAt"]
+    },
+    "StudioVideo": {
+      "title": "StudioVideo",
+      "description": "YouTube showcase video entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["BedWars", "Survival", "Texture Packs", "Tutorials"] },
+        "youtubeUrl": { "type": "string", "maxLength": 300 },
+        "youtubeId": { "type": "string", "maxLength": 32 },
+        "thumbnailUrl": { "type": "string", "maxLength": 300 },
+        "duration": { "type": "string", "maxLength": 20 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "youtubeUrl", "youtubeId", "thumbnailUrl", "duration", "authorId", "addedBy", "status", "createdAt"]
+    },
+    "WikiArticle": {
+      "title": "WikiArticle",
+      "description": "Knowledge base guide written by Zayro or contributors.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "category": { "type": "string", "enum": ["Bloxd.io", "Mods & Packs", "BedWars", "Survival", "Tutorials", "Other"] },
+        "summary": { "type": "string", "maxLength": 260 },
+        "content": { "type": "string", "minLength": 10, "maxLength": 10000 },
+        "authorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "authorUsername": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "category", "summary", "content", "authorId", "authorName", "authorUsername", "status", "createdAt"]
+    },
+    "SpinWheelItem": {
+      "title": "SpinWheelItem",
+      "description": "Real-time Giveaway Spin Wheel controlled by ZayroBangladeshYT or admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "status": { "type": "string", "enum": ["closed", "open", "paused"] },
+        "hostUserId": { "type": "string", "maxLength": 128 },
+        "hostUsername": { "type": "string", "maxLength": 32 },
+        "wheelBackgroundUrl": { "type": "string", "maxLength": 250000 },
+        "wheelBackgroundColor": { "type": "string", "maxLength": 32 },
+        "packs": { "type": "array" },
+        "entries": { "type": "array" },
+        "spinSeq": { "type": "number" },
+        "winnerIndex": { "type": "number" },
+        "lastWinner": { "type": "object" },
+        "isPublic": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "status", "packs", "entries", "spinSeq", "isPublic", "createdAt", "updatedAt"]
+    },
+    "StudioNotification": {
+      "title": "StudioNotification",
+      "description": "Targeted notification for chat alerts, approvals, or ranks.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["approval_request", "approval_result", "chat_message", "rank_assigned", "system"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "message": { "type": "string", "maxLength": 400 },
+        "targetKind": { "type": "string", "maxLength": 32 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "roomId": { "type": "string", "maxLength": 128 },
+        "senderUserId": { "type": "string", "maxLength": 128 },
+        "recipientUserIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "readBy": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "message", "recipientUserIds", "readBy", "createdAt"]
+    },
+    "YouTuberApplication": {
+      "title": "YouTuberApplication",
+      "description": "Application for official YouTuber Rank.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "channelUrl": { "type": "string", "maxLength": 300 },
+        "subscriberCount": { "type": "number" },
+        "zayroVideoUrl": { "type": "string", "maxLength": 300 },
+        "videoViewsCount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "displayName", "channelUrl", "subscriberCount", "zayroVideoUrl", "videoViewsCount", "status", "createdAt"]
+    },
+    "TextureGenApplication": {
+      "title": "TextureGenApplication",
+      "description": "Application for Texture Generator Rank.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "bloxdUsername": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "gemsAmount": { "type": "number" },
+        "proofImageUrl": { "type": "string", "maxLength": 400000 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "username", "displayName", "bloxdUsername", "gemsAmount", "status", "createdAt"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public high score record for Voxel Dash or Melon Slices.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "score": { "type": "number" },
+        "diamonds": { "type": "number" },
+        "isPublic": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "username", "score", "diamonds", "isPublic", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
-      "schema": {
-        "$ref": "#/entities/UserProfile"
-      },
-      "description": "Owner-only user profile memory document keyed by Firebase Auth UID."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only private user profile storing email PII."
+    },
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Public community profiles without email PII."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin RBAC marker documents controlled exclusively by Owner."
+    },
+    "/ranks/{rankId}": {
+      "schema": { "$ref": "#/entities/RankDefinition" },
+      "description": "Role badge definitions readable by signed-in members, managed by admins."
+    },
+    "/chatGroups/{groupId}": {
+      "schema": { "$ref": "#/entities/ChatGroup" },
+      "description": "Official lounge, custom groups, and private 1-to-1 DM rooms."
+    },
+    "/chatGroups/{groupId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time chat messages synced with onSnapshot."
+    },
+    "/posts/{postId}": {
+      "schema": { "$ref": "#/entities/CommunityPost" },
+      "description": "Official announcements and community posts."
+    },
+    "/packs/{packId}": {
+      "schema": { "$ref": "#/entities/ResourcePack" },
+      "description": "Texture Packs, Schematics, and Mods shared via Storage/Base64 (<1MB) or direct links."
+    },
+    "/videos/{videoId}": {
+      "schema": { "$ref": "#/entities/StudioVideo" },
+      "description": "YouTube showcase video submissions."
+    },
+    "/wikiArticles/{articleId}": {
+      "schema": { "$ref": "#/entities/WikiArticle" },
+      "description": "Community Wiki knowledge base articles."
+    },
+    "/spinWheels/{wheelId}": {
+      "schema": { "$ref": "#/entities/SpinWheelItem" },
+      "description": "Real-time Giveaway Spin Wheels controlled by ZayroBangladeshYT/Admins."
+    },
+    "/notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/StudioNotification" },
+      "description": "Targeted member & admin notifications."
+    },
+    "/youtuberApplications/{appId}": {
+      "schema": { "$ref": "#/entities/YouTuberApplication" },
+      "description": "YouTuber rank applications."
+    },
+    "/textureGenApplications/{appId}": {
+      "schema": { "$ref": "#/entities/TextureGenApplication" },
+      "description": "Texture Generator rank applications."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Voxel Dash global high scores."
+    },
+    "/melonLeaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Bloxd Melon Slices global high scores."
     }
   }
 }

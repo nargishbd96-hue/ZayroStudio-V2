@@ -31,6 +31,13 @@ import { useAuth } from '../context/AuthContext';
 import { fileToCompressedIconDataUrl } from '../lib/imageResize';
 import { SafeImage } from './SafeImage';
 import { AdminBadgeIcon, TextureGenRankLogo, YouTubeRankLogo } from './AdminBadgeIcon';
+import {
+  createRankFirestore,
+  deletePackFirestore,
+  deleteRankFirestore,
+  moderateItemFirestore,
+  setMemberRanksFirestore,
+} from '../lib/firestoreOnline';
 
 interface AdminPanelSectionProps {
   packs: ResourcePack[];
@@ -123,17 +130,15 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
     id: string,
     decision: 'approved' | 'rejected'
   ) => {
-    const res = await authFetch('/api/admin/approvals', {
-      method: 'POST',
-      body: JSON.stringify({ kind, id, decision }),
-    });
-    if (res.ok) {
-      const updated = await res.json().catch(() => ({}));
-      if (kind === 'pack') onPackModerated(updated as ResourcePack);
-      else if (kind === 'video') onVideoModerated(updated as StudioVideo);
-      else if (kind === 'wiki') onWikiModerated(updated as WikiArticle);
-      else if (kind === 'youtuber') onYouTuberModerated(updated as YouTuberApplication);
-      else onTextureGenModerated(updated as TextureGenApplication);
+    try {
+      const updated = await moderateItemFirestore(kind, id, decision);
+      if (kind === 'pack') onPackModerated(updated as unknown as ResourcePack);
+      else if (kind === 'video') onVideoModerated(updated as unknown as StudioVideo);
+      else if (kind === 'wiki') onWikiModerated(updated as unknown as WikiArticle);
+      else if (kind === 'youtuber') onYouTuberModerated(updated as unknown as YouTuberApplication);
+      else onTextureGenModerated(updated as unknown as TextureGenApplication);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update approval.');
     }
   };
 
@@ -154,49 +159,43 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
     setError(null);
     setCreatingRank(true);
     try {
-      const res = await authFetch('/api/admin/ranks', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: rankName,
-          color: rankColor,
-          iconUrl: rankIconUrl.trim() || undefined,
-          permissions: { isAdmin, canApprove, canManageRanks, canModerate },
-        }),
+      const created = await createRankFirestore({
+        name: rankName,
+        color: rankColor,
+        iconUrl: rankIconUrl.trim() || undefined,
+        permissions: { isAdmin, canApprove, canManageRanks, canModerate },
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not create rank.');
-        return;
-      }
-      onRankCreated(data as RankDefinition);
+      onRankCreated(created);
       setRankName('');
       setRankIconUrl('');
       setIsAdmin(false);
       setCanApprove(false);
       setCanManageRanks(false);
       setCanModerate(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create rank.');
     } finally {
       setCreatingRank(false);
     }
   };
 
   const handleDeleteRank = async (rankId: string) => {
-    const res = await authFetch(`/api/admin/ranks/${rankId}`, { method: 'DELETE' });
-    if (res.ok) {
+    try {
+      await deleteRankFirestore(rankId);
       onRankDeleted(rankId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete rank.');
     }
   };
 
   const handleDeletePack = async (packId: string) => {
     setDeletingPackId(packId);
     try {
-      const res = await authFetch(`/api/packs/${encodeURIComponent(packId)}`, {
-        method: 'DELETE',
-      });
-      if (res.ok) {
-        onPackDeleted(packId);
-        setConfirmDeletePackId(null);
-      }
+      await deletePackFirestore(packId);
+      onPackDeleted(packId);
+      setConfirmDeletePackId(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete pack.');
     } finally {
       setDeletingPackId(null);
     }
@@ -228,18 +227,17 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
   };
 
   const handleToggleUserRank = async (member: StudioUserPublic, rankId: string) => {
+    if (!studioUser) return;
     const has = member.rankIds.includes(rankId);
     const nextRanks = has
       ? member.rankIds.filter((id) => id !== rankId)
       : [...member.rankIds, rankId];
 
-    const res = await authFetch(`/api/admin/users/${member.id}/ranks`, {
-      method: 'POST',
-      body: JSON.stringify({ rankIds: nextRanks }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { user: StudioUserPublic };
-      onMemberUpdated(data.user);
+    try {
+      const updated = await setMemberRanksFirestore(studioUser.id, member, nextRanks, ranks);
+      onMemberUpdated(updated);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update member ranks.');
     }
   };
 
@@ -322,12 +320,18 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
     setExportError(null);
     setBackupNotice(null);
     try {
-      const res = await authFetch('/api/admin/backup');
-      if (!res.ok) {
-        setExportError('Could not download backup JSON.');
-        return;
-      }
-      const blob = await res.blob();
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        source: 'zayro-studio-firebase-serverless',
+        members,
+        ranks,
+        packs,
+        videos,
+        wikiArticles,
+        youtuberApplications,
+        textureGenApplications,
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -336,9 +340,9 @@ export const AdminPanelSection: React.FC<AdminPanelSectionProps> = ({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
-      setBackupNotice('Data backup downloaded.');
+      setBackupNotice('Firestore data backup downloaded (.json).');
     } catch {
-      setExportError('Network error while downloading backup.');
+      setExportError('Could not generate backup JSON.');
     }
   };
 

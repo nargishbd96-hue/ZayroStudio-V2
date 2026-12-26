@@ -3,6 +3,7 @@ import { Heart, Pause, Play, RotateCcw, Trophy, Volume2, VolumeX } from 'lucide-
 import { LeaderboardEntry, RankDefinition, StudioUserPublic } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
+import { submitLeaderboardScoreFirestore } from '../lib/firestoreOnline';
 
 interface MelonSlicesGameProps {
   leaderboard: LeaderboardEntry[];
@@ -104,7 +105,7 @@ export const MelonSlicesGame: React.FC<MelonSlicesGameProps> = ({
   ranks,
   onLeaderboardUpdate,
 }) => {
-  const { studioUser, authFetch, recordMelonGameScore } = useAuth();
+  const { studioUser, isOfflineMode, recordMelonGameScore } = useAuth();
   const [gameState, setGameState] = useState<GameState>('TITLE_MENU');
   const [score, setScore] = useState(0);
   const [slicesCount, setSlicesCount] = useState(0);
@@ -143,21 +144,16 @@ export const MelonSlicesGame: React.FC<MelonSlicesGameProps> = ({
   const submitScoreToServer = useCallback(
     async (finalScore: number, totalSlices: number) => {
       if (!studioUser) return;
-      try {
-        const res = await authFetch('/api/games/melon-score', {
-          method: 'POST',
-          body: JSON.stringify({ score: finalScore, slices: totalSlices }),
-        });
-        if (res.ok) {
-          const updated = (await res.json()) as LeaderboardEntry[];
-          onLeaderboardUpdate(updated);
+      if (!isOfflineMode) {
+        try {
+          await submitLeaderboardScoreFirestore('melonLeaderboard', studioUser, finalScore, totalSlices);
+        } catch {
+          // ignore offline submit
         }
-      } catch {
-        // ignore offline submit
       }
       await recordMelonGameScore(finalScore);
     },
-    [studioUser, authFetch, onLeaderboardUpdate, recordMelonGameScore]
+    [studioUser, isOfflineMode, recordMelonGameScore]
   );
 
   const resetAndStartGame = useCallback(() => {

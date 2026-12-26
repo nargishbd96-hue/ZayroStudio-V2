@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
+import { createWikiFirestore, deleteWikiFirestore } from '../lib/firestoreOnline';
 
 interface WikiSectionProps {
   articles: WikiArticle[];
@@ -89,7 +90,7 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
   onArticleDeleted,
   onOpenPlayerProfile,
 }) => {
-  const { studioUser, permissions, authFetch, isOfflineMode } = useAuth();
+  const { studioUser, permissions, isOfflineMode } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<'All' | WikiCategory>('All');
   const [search, setSearch] = useState('');
   const [activeArticle, setActiveArticle] = useState<WikiArticle | null>(null);
@@ -154,16 +155,13 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
         setNotice(`Wiki article "${localCreated.title}" saved locally (Offline Mode).`);
         return;
       }
-      const res = await authFetch('/api/wiki', {
-        method: 'POST',
-        body: JSON.stringify({ title, category, summary, content }),
+      if (!studioUser) return;
+      const created = await createWikiFirestore(studioUser, canAutoApprove, {
+        title,
+        category,
+        summary,
+        content,
       });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not save wiki article.');
-        return;
-      }
-      const created = data as WikiArticle;
       onArticleCreated(created);
       setTitle('');
       setSummary('');
@@ -174,6 +172,8 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
       } else {
         setNotice('Wiki article submitted! Waiting for ZayroBangladeshYT approval.');
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save wiki article.');
     } finally {
       setSubmitting(false);
     }
@@ -187,12 +187,14 @@ export const WikiSection: React.FC<WikiSectionProps> = ({
       }
       return;
     }
-    const res = await authFetch(`/api/wiki/${articleId}`, { method: 'DELETE' });
-    if (res.ok) {
+    try {
+      await deleteWikiFirestore(articleId);
       onArticleDeleted(articleId);
       if (activeArticle?.id === articleId) {
         setActiveArticle(null);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete wiki article.');
     }
   };
 

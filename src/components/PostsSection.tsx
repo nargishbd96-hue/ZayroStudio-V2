@@ -6,6 +6,11 @@ import { fileToCompressedJpegBase64 } from '../lib/imageResize';
 import { SafeImage } from './SafeImage';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
+import {
+  createPostFirestore,
+  deletePostFirestore,
+  togglePostLikeFirestore,
+} from '../lib/firestoreOnline';
 
 interface PostsSectionProps {
   posts: CommunityPost[];
@@ -37,7 +42,7 @@ export const PostsSection: React.FC<PostsSectionProps> = ({
   onOpenPlayerProfile,
   onOpenRecorder,
 }) => {
-  const { studioUser, permissions, authFetch, recordCreatorContribution } = useAuth();
+  const { studioUser, permissions, recordCreatorContribution } = useAuth();
   const [text, setText] = useState('');
   const [imageBase64, setImageBase64] = useState('');
   const [posting, setPosting] = useState(false);
@@ -76,41 +81,38 @@ export const PostsSection: React.FC<PostsSectionProps> = ({
     setError(null);
     setPosting(true);
     try {
-      const res = await authFetch('/api/posts', {
-        method: 'POST',
-        body: JSON.stringify({
-          text,
-          imageBase64: imageBase64 || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setError(data.error || 'Could not publish post.');
-        return;
-      }
-      onPostCreated(data.post as CommunityPost, data.lastPostAt as string);
+      const res = await createPostFirestore(
+        studioUser,
+        bypassCooldown,
+        text,
+        imageBase64 || undefined
+      );
+      onPostCreated(res.post, res.lastPostAt);
       setText('');
       setImageBase64('');
       await recordCreatorContribution();
-    } catch {
-      setError('Network error while publishing post.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not publish post.');
     } finally {
       setPosting(false);
     }
   };
 
   const handleLike = async (postId: string) => {
-    const res = await authFetch(`/api/posts/${postId}/like`, { method: 'POST' });
-    if (res.ok) {
-      const updated = (await res.json()) as CommunityPost;
-      onPostUpdated(updated);
+    try {
+      const updated = await togglePostLikeFirestore(postId, studioUser.id);
+      if (updated) onPostUpdated(updated);
+    } catch {
+      // ignore transient error
     }
   };
 
   const handleDelete = async (postId: string) => {
-    const res = await authFetch(`/api/posts/${postId}`, { method: 'DELETE' });
-    if (res.ok) {
+    try {
+      await deletePostFirestore(postId);
       onPostDeleted(postId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete post.');
     }
   };
 

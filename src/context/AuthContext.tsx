@@ -1,8 +1,22 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { User, onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc, onSnapshot, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  User,
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+} from 'firebase/auth';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../firebase';
-import { OperationType, handleFirestoreError } from '../lib/firestoreError';
+import {
+  SYSTEM_RANKS,
+  ensureFirebaseStudioUser,
+  toggleFollowMemberFirestore,
+  updatePublicProfileActivity,
+  updatePublicProfileIdentity,
+} from '../lib/firestoreOnline';
 import {
   RankDefinition,
   RankPermissions,
@@ -32,10 +46,11 @@ interface AuthContextValue {
   recentTrophy: string | null;
   dismissRecentTrophy: () => void;
   authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-  loginStudio: (username: string, password: string, name?: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
+  loginStudio: (usernameOrEmail: string, password: string, name?: string) => Promise<void>;
   registerStudio: (
     name: string,
-    username: string,
+    usernameOrEmail: string,
     password: string,
     avatarBase64?: string
   ) => Promise<void>;
@@ -86,13 +101,47 @@ const OFFLINE_LOCAL_USER: StudioUserPublic = {
   joinDate: '2026-01-01T00:00:00.000Z',
 };
 
+function toFirebaseEmail(raw: string): string {
+  const trimmed = raw.trim().toLowerCase();
+  if (trimmed.includes('@')) return trimmed;
+  if (trimmed === 'zayrobangladeshyt') return 'zayrobangladeshyt@gmail.com';
+  const clean = trimmed.replace(/[^a-z0-9._-]/g, '');
+  return `${clean || 'player'}@zayrostudio.local`;
+}
+
+function formatFirebaseAuthError(err: unknown): string {
+  const code =
+    err && typeof err === 'object' && 'code' in err ? String((err as { code?: string }).code) : '';
+  if (code === 'auth/operation-not-allowed') {
+    return 'Email/Password sign-in is not enabled in Firebase Console yet. Please use "Continue with Google" right above, or enable Email/Password under Firebase Authentication.';
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return 'Google sign-in popup was closed before completing login.';
+  }
+  if (code === 'auth/popup-blocked') {
+    return 'Browser blocked the Google sign-in popup. Please allow popups for this site and try again.';
+  }
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Invalid email/username or password. If you signed up with Google, click "Continue with Google".';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'An account with this email/username already exists. Switch to Sign In or use Google.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Password must be at least 6 characters.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'Network error contacting Firebase Auth. Check your internet connection or try Offline Mode.';
+  }
+  return err instanceof Error ? err.message : 'Authentication failed.';
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>('choose');
-  // Held strictly in React memory; persistent sessions use HttpOnly server cookies
   const [token, setToken] = useState<string | null>(null);
   const [studioUser, setStudioUser] = useState<StudioUserPublic | null>(null);
   const [restoringSession, setRestoringSession] = useState(false);
-  const [ranks, setRanks] = useState<RankDefinition[]>([]);
+  const [ranks, setRanks] = useState<RankDefinition[]>(SYSTEM_RANKS);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [firebaseProfile, setFirebaseProfile] = useState<UserProfile | null>(null);
   const [recentTrophy, setRecentTrophy] = useState<string | null>(null);
@@ -121,6 +170,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setToken((prev) => (prev === 'offline-local-mode' ? null : prev));
     setStudioUser((prev) => (prev?.id === OFFLINE_LOCAL_USER.id ? null : prev));
+    setRanks(SYSTEM_RANKS);
     setConnectionMode('online');
   }, []);
 
@@ -130,90 +180,49 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setConnectionMode('choose');
   }, []);
 
+  // Track Firebase Auth state and hydrate serverless Studio session automatically in Online Mode
   useEffect(() => {
-    if (connectionMode !== 'online' || (token && token !== 'offline-local-mode')) {
-      setRestoringSession(false);
-      return;
-    }
-    let cancelled = false;
-    setRestoringSession(true);
-    async function restoreCookieSession() {
-      try {
-        const res = await fetch('/api/auth/me', {
-          method: 'GET',
-          credentials: 'include',
-          headers: { 'X-Requested-With': 'ZayroStudio' },
-        });
-        if (!cancelled && res.ok) {
-          const data = (await res.json()) as { token?: string; user?: StudioUserPublic };
-          if (data.token && data.user) {
-            setToken(data.token);
-            setStudioUser(data.user);
-          }
-        }
-      } catch {
-        // Ignore network errors during startup restore
-      } finally {
-        if (!cancelled) {
-          setRestoringSession(false);
-        }
-      }
-    }
-    void restoreCookieSession();
-    return () => {
-      cancelled = true;
-    };
-  }, [connectionMode, token]);
-
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
+    let active = true;
+    const unsub = onAuthStateChanged(auth, async (fbUser) => {
+      if (!active) return;
       setFirebaseUser(fbUser);
       if (!fbUser) {
         setFirebaseProfile(null);
+        if (connectionMode === 'online') {
+          setToken(null);
+          setStudioUser(null);
+        }
+        setRestoringSession(false);
+        return;
+      }
+
+      if (connectionMode === 'online') {
+        setRestoringSession(true);
+        try {
+          const profile = await ensureFirebaseStudioUser(fbUser);
+          if (!active) return;
+          setToken(fbUser.uid);
+          setStudioUser(profile);
+        } catch {
+          if (!active) return;
+          setToken(fbUser.uid);
+        } finally {
+          if (active) setRestoringSession(false);
+        }
       }
     });
-    return () => unsub();
-  }, []);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [connectionMode]);
 
-  // Optional Firebase Firestore Profile Memory backup when Google is linked
+  // Listen to private /users/{uid} doc when authenticated & verified
   useEffect(() => {
     if (isOfflineMode || !firebaseUser || !firebaseUser.emailVerified || !studioUser || token === 'offline-local-mode') {
       return;
     }
-
-    const userPath = `users/${firebaseUser.uid}`;
     const userRef = doc(db, 'users', firebaseUser.uid);
-    let cancelled = false;
-
-    async function ensureFirestoreMirror() {
-      if (!firebaseUser || !studioUser) return;
-      try {
-        const snap = await getDoc(userRef);
-        if (!snap.exists() && !cancelled) {
-          await setDoc(userRef, {
-            uid: firebaseUser.uid,
-            username: studioUser.username.slice(0, 32),
-            email: (firebaseUser.email || '').slice(0, 120),
-            bio: studioUser.bio.slice(0, 280),
-            avatarUrl: studioUser.avatarUrl.slice(0, 300),
-            trophies: studioUser.trophies.slice(0, 20),
-            xp: studioUser.xp,
-            downloadsCount: studioUser.downloadsCount,
-            messagesSentCount: studioUser.messagesSentCount,
-            bestMiniGameScore: studioUser.bestMiniGameScore,
-            savedVideoIds: studioUser.savedVideoIds.slice(0, 50),
-            downloadedPackIds: studioUser.downloadedPackIds.slice(0, 100),
-            joinDate: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, userPath);
-      }
-    }
-
-    void ensureFirestoreMirror();
-
     const unsubSnap = onSnapshot(
       userRef,
       (snapshot) => {
@@ -221,16 +230,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setFirebaseProfile(snapshot.data() as UserProfile);
         }
       },
-      (error) => {
-        handleFirestoreError(error, OperationType.GET, userPath);
+      () => {
+        // Non-fatal if rules aren't deployed yet
       }
     );
-
-    return () => {
-      cancelled = true;
-      unsubSnap();
-    };
-  }, [firebaseUser, studioUser?.id]);
+    return () => unsubSnap();
+  }, [isOfflineMode, firebaseUser, studioUser?.id, token]);
 
   useEffect(() => {
     if (!recentTrophy) return;
@@ -238,10 +243,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return () => window.clearTimeout(timer);
   }, [recentTrophy]);
 
+  // Kept for optional legacy tools (e.g. AI video director / code export when Node server is available)
   const authFetch = useCallback(
-    (input: RequestInfo | URL, init: RequestInit = {}) => {
+    async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
-      if (token) {
+      if (firebaseUser) {
+        try {
+          const idToken = await firebaseUser.getIdToken();
+          headers.set('Authorization', `Bearer ${idToken}`);
+        } catch {
+          if (token) headers.set('Authorization', `Bearer ${token}`);
+        }
+      } else if (token) {
         headers.set('Authorization', `Bearer ${token}`);
       }
       if (!headers.has('X-Requested-With')) {
@@ -252,7 +265,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       return fetch(input, { ...init, credentials: 'include', headers });
     },
-    [token]
+    [firebaseUser, token]
   );
 
   const permissions = useMemo<RankPermissions>(() => {
@@ -280,138 +293,75 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return result;
   }, [studioUser, ranks]);
 
-  const parseJsonSafe = async (res: Response): Promise<Record<string, unknown>> => {
-    const text = await res.text();
+  const loginWithGoogle = useCallback(async () => {
     try {
-      const parsed = JSON.parse(text) as unknown;
-      if (parsed && typeof parsed === 'object') {
-        return parsed as Record<string, unknown>;
+      const cred = await signInWithPopup(auth, googleProvider);
+      const profile = await ensureFirebaseStudioUser(cred.user);
+      setFirebaseUser(cred.user);
+      setToken(cred.user.uid);
+      setStudioUser(profile);
+      setConnectionMode('online');
+      if (profile.xp <= 50 && profile.trophies.includes('First Login')) {
+        setRecentTrophy('First Login');
       }
-      return {};
-    } catch {
-      if (res.status === 502 || res.status === 503 || res.status === 504) {
-        throw new Error(
-          `The server is waking up or restarting right now (${res.status}). Please wait 5–10 seconds and tap the button again.`
-        );
-      }
-      if (res.status === 404 || text.toLowerCase().includes('page could not be found') || text.trim().startsWith('<')) {
-        throw new Error(
-          'Backend API (/api) is not running on this host. Zayro Studio requires a Node.js server (Render, Railway, or VPS running "npm start"), not static-only Vercel/Netlify hosting.'
-        );
-      }
-      throw new Error(`Server returned an unexpected response (${res.status}).`);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
     }
-  };
+  }, []);
 
-  const loginStudio = useCallback(async (username: string, password: string, name?: string) => {
-    const doReq = () =>
-      fetch('/api/auth/login', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
-        body: JSON.stringify({ username, password, name }),
+  const loginStudio = useCallback(async (usernameOrEmail: string, password: string, name?: string) => {
+    try {
+      const email = toFirebaseEmail(usernameOrEmail);
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const profile = await ensureFirebaseStudioUser(cred.user, {
+        name: name?.trim() || undefined,
+        username: usernameOrEmail.includes('@') ? undefined : usernameOrEmail.trim(),
       });
-    let res = await doReq();
-    if (res.status === 502 || res.status === 503 || res.status === 504) {
-      await new Promise((r) => setTimeout(r, 1500));
-      res = await doReq();
+      setFirebaseUser(cred.user);
+      setToken(cred.user.uid);
+      setStudioUser(profile);
+    } catch (err) {
+      throw new Error(formatFirebaseAuthError(err));
     }
-    const data = await parseJsonSafe(res);
-    if (!res.ok) {
-      throw new Error((data.error as string) || 'Login failed.');
-    }
-    setToken(data.token as string);
-    setStudioUser(data.user as StudioUserPublic);
   }, []);
 
   const registerStudio = useCallback(
-    async (name: string, username: string, password: string, avatarBase64?: string) => {
-      const doReq = () =>
-        fetch('/api/auth/register', {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
-          body: JSON.stringify({ name, username, password, avatarBase64 }),
+    async (name: string, usernameOrEmail: string, password: string, avatarBase64?: string) => {
+      try {
+        const email = toFirebaseEmail(usernameOrEmail);
+        const cred = await createUserWithEmailAndPassword(auth, email, password);
+        if (name.trim()) {
+          await updateProfile(cred.user, { displayName: name.trim().slice(0, 60) }).catch(() => {});
+        }
+        const profile = await ensureFirebaseStudioUser(cred.user, {
+          name: name.trim(),
+          username: usernameOrEmail.includes('@') ? name.trim() : usernameOrEmail.trim(),
+          avatarUrl: avatarBase64,
         });
-      let res = await doReq();
-      if (res.status === 502 || res.status === 503 || res.status === 504) {
-        await new Promise((r) => setTimeout(r, 1800));
-        res = await doReq();
+        setFirebaseUser(cred.user);
+        setToken(cred.user.uid);
+        setStudioUser(profile);
+        setRecentTrophy('First Login');
+      } catch (err) {
+        throw new Error(formatFirebaseAuthError(err));
       }
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error((data.error as string) || 'Registration failed.');
-      }
-      setToken(data.token as string);
-      setStudioUser(data.user as StudioUserPublic);
-      setRecentTrophy('First Login');
     },
     []
   );
 
-  const claimZayroPassword = useCallback(async (name: string, password: string) => {
-    const res = await fetch('/api/auth/claim-zayro', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'ZayroStudio' },
-      body: JSON.stringify({ name, password }),
-    });
-    const data = await parseJsonSafe(res);
-    if (!res.ok) {
-      throw new Error((data.error as string) || 'Setup failed.');
-    }
-    setToken(data.token as string);
-    setStudioUser(data.user as StudioUserPublic);
-  }, []);
+  const claimZayroPassword = useCallback(async () => {
+    await loginWithGoogle();
+  }, [loginWithGoogle]);
 
   const logoutStudio = useCallback(async () => {
-    try {
-      await fetch('/api/auth/logout', {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'ZayroStudio' },
-      });
-    } catch {
-      // ignore network error during logout
-    }
     setToken(null);
     setStudioUser(null);
-    setRanks([]);
+    setRanks(SYSTEM_RANKS);
+    setFirebaseProfile(null);
     if (auth.currentUser) {
-      await signOut(auth);
+      await signOut(auth).catch(() => {});
     }
   }, []);
-
-  const syncToFirestoreIfLinked = useCallback(
-    async (updated: StudioUserPublic, mode: 'identity' | 'activity') => {
-      if (!firebaseUser || !firebaseUser.emailVerified || !firebaseProfile) return;
-      const userPath = `users/${firebaseUser.uid}`;
-      try {
-        if (mode === 'identity') {
-          await updateDoc(doc(db, 'users', firebaseUser.uid), {
-            username: updated.username.slice(0, 32),
-            bio: updated.bio.slice(0, 280),
-            avatarUrl: updated.avatarUrl.slice(0, 300),
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await updateDoc(doc(db, 'users', firebaseUser.uid), {
-            trophies: updated.trophies.slice(0, 20),
-            xp: Math.min(1000000, updated.xp),
-            downloadsCount: Math.min(100000, updated.downloadsCount),
-            messagesSentCount: Math.min(100000, updated.messagesSentCount),
-            bestMiniGameScore: Math.min(1000000, updated.bestMiniGameScore),
-            savedVideoIds: updated.savedVideoIds.slice(0, 50),
-            downloadedPackIds: updated.downloadedPackIds.slice(0, 100),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, userPath);
-      }
-    },
-    [firebaseUser, firebaseProfile]
-  );
 
   const updateStudioProfile = useCallback(
     async (
@@ -421,64 +371,52 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       avatarUrl?: string,
       socialLinks?: SocialLinks
     ) => {
+      if (!studioUser) return;
+      const nextAvatar = avatarBase64 || avatarUrl || studioUser.avatarUrl;
+      const nextName = name.trim() || studioUser.name;
+      const updatedLocal: StudioUserPublic = {
+        ...studioUser,
+        name: nextName,
+        bio,
+        avatarUrl: nextAvatar,
+        socialLinks: socialLinks ?? studioUser.socialLinks,
+      };
+      setStudioUser(updatedLocal);
+
       if (isOfflineMode || token === 'offline-local-mode') {
-        setStudioUser((prev) =>
-          prev
-            ? {
-                ...prev,
-                name: name.trim() || prev.name,
-                bio,
-                avatarUrl: avatarBase64 || avatarUrl || prev.avatarUrl,
-                socialLinks: socialLinks ?? prev.socialLinks,
-              }
-            : prev
-        );
         return;
       }
-      const res = await authFetch('/api/profile/me', {
-        method: 'PATCH',
-        body: JSON.stringify({ name, bio, avatarBase64, avatarUrl, socialLinks }),
+
+      await updatePublicProfileIdentity(studioUser.id, {
+        name: nextName,
+        username: studioUser.username,
+        bio,
+        avatarUrl: nextAvatar,
+        socialLinks: socialLinks ?? studioUser.socialLinks,
       });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error((data.error as string) || 'Could not update profile.');
-      }
-      const updated = data.user as StudioUserPublic;
-      setStudioUser(updated);
-      await syncToFirestoreIfLinked(updated, 'identity');
     },
-    [authFetch, isOfflineMode, token, syncToFirestoreIfLinked]
+    [studioUser, isOfflineMode, token]
   );
 
   const toggleFollowPlayer = useCallback(
     async (targetUserId: string) => {
-      const res = await authFetch(`/api/users/${encodeURIComponent(targetUserId)}/follow`, {
-        method: 'POST',
-      });
-      const data = await parseJsonSafe(res);
-      if (!res.ok) {
-        throw new Error((data.error as string) || 'Could not update follow status.');
+      if (!studioUser || isOfflineMode || token === 'offline-local-mode') {
+        throw new Error('Sign in online to follow players.');
       }
-      const updatedMe = data.user as StudioUserPublic;
-      const updatedTarget = data.targetUser as StudioUserPublic;
-      setStudioUser(updatedMe);
-      return {
-        following: Boolean(data.following),
-        user: updatedMe,
-        targetUser: updatedTarget,
-      };
+      const res = await toggleFollowMemberFirestore(studioUser, targetUserId);
+      setStudioUser(res.user);
+      return res;
     },
-    [authFetch]
+    [studioUser, isOfflineMode, token]
   );
 
   const linkFirebaseGoogle = useCallback(async () => {
-    await signInWithPopup(auth, googleProvider);
-  }, []);
+    await loginWithGoogle();
+  }, [loginWithGoogle]);
 
   const unlinkFirebaseGoogle = useCallback(async () => {
-    await signOut(auth);
-    setFirebaseProfile(null);
-  }, []);
+    await logoutStudio();
+  }, [logoutStudio]);
 
   const syncActivity = useCallback(
     async (
@@ -495,25 +433,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       newlyUnlockedTrophy?: string
     ) => {
       if (!token || token === 'offline-local-mode' || isOfflineMode || !studioUser) return;
-      const res = await authFetch('/api/profile/activity', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const updated = data.user as StudioUserPublic;
-        setStudioUser(updated);
-        if (newlyUnlockedTrophy) {
-          setRecentTrophy(newlyUnlockedTrophy);
-        }
-        try {
-          await syncToFirestoreIfLinked(updated, 'activity');
-        } catch {
-          // Optional Firestore mirror failure should not block primary action
-        }
+
+      const nextTrophies = payload.trophies
+        ? Array.from(new Set([...studioUser.trophies, ...payload.trophies])).slice(0, 20)
+        : studioUser.trophies;
+      const nextXp = Math.min(1000000, studioUser.xp + (payload.xpDelta ?? 0));
+      const nextDownloads = studioUser.downloadsCount + (payload.incrementDownloads ? 1 : 0);
+      const nextMessages = studioUser.messagesSentCount + (payload.incrementMessages ? 1 : 0);
+      const nextBestMini =
+        payload.bestMiniGameScore !== undefined
+          ? Math.max(studioUser.bestMiniGameScore, payload.bestMiniGameScore)
+          : studioUser.bestMiniGameScore;
+      const nextBestMelon =
+        payload.bestMelonScore !== undefined
+          ? Math.max(studioUser.bestMelonScore ?? 0, payload.bestMelonScore)
+          : (studioUser.bestMelonScore ?? 0);
+      const nextSavedVideos = payload.savedVideoIds ?? studioUser.savedVideoIds;
+      const nextDownloadedPacks = payload.downloadedPackIds ?? studioUser.downloadedPackIds;
+
+      const updated: StudioUserPublic = {
+        ...studioUser,
+        trophies: nextTrophies,
+        xp: nextXp,
+        downloadsCount: nextDownloads,
+        messagesSentCount: nextMessages,
+        bestMiniGameScore: nextBestMini,
+        bestMelonScore: nextBestMelon,
+        savedVideoIds: nextSavedVideos,
+        downloadedPackIds: nextDownloadedPacks,
+      };
+      setStudioUser(updated);
+      if (newlyUnlockedTrophy) {
+        setRecentTrophy(newlyUnlockedTrophy);
+      }
+
+      try {
+        await updatePublicProfileActivity(studioUser.id, {
+          trophies: nextTrophies,
+          xp: nextXp,
+          downloadsCount: nextDownloads,
+          messagesSentCount: nextMessages,
+          bestMiniGameScore: nextBestMini,
+          bestMelonScore: nextBestMelon,
+          savedVideoIds: nextSavedVideos,
+          downloadedPackIds: nextDownloadedPacks,
+        });
+      } catch {
+        // Non-fatal; UI state already updated
       }
     },
-    [token, studioUser, authFetch, syncToFirestoreIfLinked]
+    [token, studioUser, isOfflineMode]
   );
 
   const recordPackDownload = useCallback(
@@ -652,6 +621,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         recentTrophy,
         dismissRecentTrophy,
         authFetch,
+        loginWithGoogle,
         loginStudio,
         registerStudio,
         claimZayroPassword,

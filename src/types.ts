@@ -178,6 +178,7 @@ export interface ResourcePack {
   hasFile?: boolean;
   fileName?: string;
   fileSize?: number;
+  fileDataUrl?: string;
   codeSnippet?: string;
   downloads: number;
   status: 'pending' | 'approved' | 'rejected';

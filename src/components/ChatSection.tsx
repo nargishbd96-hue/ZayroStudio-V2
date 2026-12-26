@@ -18,6 +18,12 @@ import { useAuth } from '../context/AuthContext';
 import { fileToCompressedJpegBase64 } from '../lib/imageResize';
 import { AdminBadgeIcon } from './AdminBadgeIcon';
 import { LinkifyText } from './LinkifyText';
+import {
+  createChatGroupFirestore,
+  getOrCreateDmFirestore,
+  sendChatMessageFirestore,
+  toggleChatReactionFirestore,
+} from '../lib/firestoreOnline';
 
 interface ChatSectionProps {
   groups: ChatGroup[];
@@ -50,7 +56,7 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
   onStartCall,
   onOpenPlayerProfile,
 }) => {
-  const { studioUser, authFetch, recordChatMessage } = useAuth();
+  const { studioUser, recordChatMessage } = useAuth();
   const [startingCallMode, setStartingCallMode] = useState<'audio' | 'video' | null>(null);
   const [activeRoomId, setActiveRoomId] = useState<string>('official-zayro-lounge');
   const [text, setText] = useState('');
@@ -131,82 +137,66 @@ export const ChatSection: React.FC<ChatSectionProps> = ({
     setError(null);
     setSending(true);
     try {
-      const res = await authFetch('/api/chat/messages', {
-        method: 'POST',
-        body: JSON.stringify({
-          roomId: activeRoom.id,
-          text,
-          imageUrl: imageUrl.trim() || undefined,
-          imageBase64: imageBase64 || undefined,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok) {
-        setError(
-          res.status === 401
-            ? 'Session expired. Please open your profile and sign in again.'
-            : (data as { error?: string } | null)?.error || 'Failed to send message.'
-        );
-        return;
-      }
-      if (data && typeof (data as ChatMessage).id === 'string') {
-        onMessageCreated?.(data as ChatMessage);
-      }
+      const created = await sendChatMessageFirestore(
+        studioUser,
+        activeRoom.id,
+        text,
+        imageBase64 || imageUrl.trim() || undefined
+      );
+      onMessageCreated?.(created);
       setText('');
       setImageUrl('');
       setImageBase64('');
       setShowMediaInput(false);
       void recordChatMessage().catch(() => {});
-    } catch {
-      setError('Could not reach chat server.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send message.');
     } finally {
       setSending(false);
     }
   };
 
   const handleReact = async (messageId: string, emoji: string) => {
-    await authFetch(`/api/chat/messages/${messageId}/react`, {
-      method: 'POST',
-      body: JSON.stringify({ emoji }),
-    });
+    if (!activeRoom) return;
+    await toggleChatReactionFirestore(activeRoom.id, messageId, studioUser.id, emoji).catch(() => {});
   };
 
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     setCreatingGroup(true);
     try {
-      const res = await authFetch('/api/chat/groups', {
-        method: 'POST',
-        body: JSON.stringify({
-          name: groupName,
-          description: groupDesc,
-          memberIds: selectedMembers,
-        }),
-      });
-      if (res.ok) {
-        const created = (await res.json()) as ChatGroup;
-        onGroupCreated(created);
-        setActiveRoomId(created.id);
-        setGroupName('');
-        setGroupDesc('');
-        setSelectedMembers([]);
-        setShowNewGroupModal(false);
-      }
+      const created = await createChatGroupFirestore(
+        studioUser,
+        groupName,
+        groupDesc,
+        selectedMembers
+      );
+      onGroupCreated(created);
+      setActiveRoomId(created.id);
+      setGroupName('');
+      setGroupDesc('');
+      setSelectedMembers([]);
+      setShowNewGroupModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not create group.');
     } finally {
       setCreatingGroup(false);
     }
   };
 
   const handleStartDm = async (targetUserId: string) => {
-    const res = await authFetch('/api/chat/dm', {
-      method: 'POST',
-      body: JSON.stringify({ targetUserId }),
-    });
-    if (res.ok) {
-      const dmRoom = (await res.json()) as ChatGroup;
+    const target = members.find((m) => m.id === targetUserId);
+    try {
+      const dmRoom = await getOrCreateDmFirestore(
+        studioUser,
+        targetUserId,
+        target?.name || 'Player'
+      );
       onGroupCreated(dmRoom);
       setActiveRoomId(dmRoom.id);
       setShowDmModal(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start DM.');
     }
   };
 
